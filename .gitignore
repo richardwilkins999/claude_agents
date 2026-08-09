@@ -1,0 +1,15 @@
+# Personal data — never commit
+profile.md
+applications.md
+trade-log.md
+theses/
+history.json
+*.log
+company-template.*
+resumes/
+*.docx
+*.pdf
+
+# Secrets
+.env
+*.key

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Control</title>
+<style>
+  :root {
+    --bg: #0e1117; --panel: #161b24; --panel2: #1d2430; --border: #2a3342;
+    --text: #dbe2ec; --dim: #8b96a5; --accent: #6ea8fe;
+    --green: #3fb970; --red: #e5534b; --amber: #d4a72c; --blue: #6ea8fe;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: 1.5rem; min-height: 100vh;
+  }
+  header { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
+  h1 { font-size: 1.35rem; font-weight: 650; }
+  #conn { font-size: .8rem; color: var(--dim); }
+  #conn.live::before { content: "●  "; color: var(--green); }
+  #conn.dead::before { content: "●  "; color: var(--red); }
+  .note { font-size: .8rem; color: var(--dim); margin-bottom: 1.25rem; max-width: 70rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1rem; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 1rem; display: flex; flex-direction: column; gap: .7rem;
+  }
+  .card-head { display: flex; align-items: center; gap: .6rem; }
+  .card-head .emoji { font-size: 1.4rem; }
+  .card-head .name { font-weight: 650; font-size: 1.02rem; }
+  .status { margin-left: auto; font-size: .72rem; font-weight: 600; letter-spacing: .04em;
+            text-transform: uppercase; padding: .15rem .55rem; border-radius: 99px; }
+  .status.idle    { background: #2a3342; color: var(--dim); }
+  .status.running { background: #14321f; color: var(--green); animation: pulse 1.4s infinite; }
+  .status.done    { background: #16283f; color: var(--blue); }
+  .status.error   { background: #3a1d1b; color: var(--red); }
+  @keyframes pulse { 50% { opacity: .55; } }
+  .desc { font-size: .82rem; color: var(--dim); }
+  .current-task { font-size: .8rem; color: var(--amber); }
+  .feed {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    font-family: var(--mono); font-size: .74rem; line-height: 1.45;
+    height: 170px; overflow-y: auto; padding: .5rem .6rem; white-space: pre-wrap; word-break: break-word;
+  }
+  .feed .tool   { color: var(--amber); }
+  .feed .status-line { color: var(--dim); font-style: italic; }
+  .feed .text   { color: var(--text); }
+  .feed .done   { color: var(--green); }
+  .feed .error  { color: var(--red); }
+  .feed .empty  { color: var(--dim); font-style: italic; }
+  .lastrun { font-size: .74rem; color: var(--dim); border-left: 3px solid var(--border); padding-left: .6rem; }
+  .lastrun b.ok { color: var(--green); } .lastrun b.fail { color: var(--red); }
+  .controls { display: flex; gap: .5rem; }
+  textarea {
+    flex: 1; resize: vertical; min-height: 44px; background: var(--panel2);
+    border: 1px solid var(--border); border-radius: 8px; color: var(--text);
+    font: .85rem/1.4 inherit; padding: .5rem .6rem;
+  }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .btns { display: flex; flex-direction: column; gap: .4rem; }
+  button {
+    border: 1px solid var(--border); border-radius: 8px; padding: .42rem .9rem;
+    background: var(--panel2); color: var(--text); font-size: .82rem; font-weight: 600; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.run  { background: #1d3a5f; border-color: #2b5391; }
+  button.stop { background: #4a221f; border-color: #7a3a34; }
+  button:disabled { opacity: .4; cursor: default; }
+  .files-toggle { align-self: flex-start; font-size: .76rem; padding: .25rem .7rem; }
+  .files { display: none; flex-direction: column; gap: .5rem; }
+  .files.open { display: flex; }
+  .files h4 { font-size: .76rem; color: var(--accent); }
+  .files pre {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    font-family: var(--mono); font-size: .72rem; padding: .5rem .6rem;
+    max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🕹️ Agent Control</h1>
+  <span id="conn" class="dead">connecting…</span>
+</header>
+<p class="note">
+  Dispatching a task launches a headless Claude Code run of that agent on this machine.
+  Note: the <b>job-hunter</b>'s browser automation (form filling in Chrome) needs an interactive
+  session with the Chrome extension — from here it can search and shortlist, but run applications
+  in a normal <code>claude</code> session.
+</p>
+<div id="grid" class="grid"></div>
+
+<script>
+const grid = document.getElementById('grid');
+const conn = document.getElementById('conn');
+const cards = {};   // name -> {els..., feedCount}
+
+function fmtAgo(ts) {
+  if (!ts) return '';
+  const s = Math.max(0, Math.round(Date.now()/1000 - ts));
+  if (s < 60) return s + 's ago';
+  if (s < 3600) return Math.round(s/60) + 'm ago';
+  if (s < 86400) return Math.round(s/3600) + 'h ago';
+  return Math.round(s/86400) + 'd ago';
+}
+
+function feedLine(feed, ev) {
+  const div = document.createElement('div');
+  const cls = {tool: 'tool', status: 'status-line', text: 'text', done: 'done', error: 'error'}[ev.kind] || 'text';
+  div.className = cls;
+  let prefix = {tool: '⚙ ', status: '· ', done: '✔ ', error: '✖ '}[ev.kind] || '';
+  let text = ev.text || '';
+  if (text.length > 600) text = text.slice(0, 600) + ' …';
+  div.textContent = prefix + text;
+  if (ev.kind === 'done' && ev.cost != null) div.textContent += `  ($${ev.cost.toFixed(2)})`;
+  feed.appendChild(div);
+  while (feed.children.length > 300) feed.removeChild(feed.firstChild);
+  feed.scrollTop = feed.scrollHeight;
+}
+
+function buildCard(a) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <div class="card-head">
+      <span class="emoji"></span><span class="name"></span>
+      <span class="status idle">idle</span>
+    </div>
+    <div class="desc"></div>
+    <div class="current-task"></div>
+    <div class="feed"><div class="empty">no activity yet</div></div>
+    <div class="lastrun" style="display:none"></div>
+    <div class="controls">
+      <textarea placeholder="Describe a task for this agent…"></textarea>
+      <div class="btns">
+        <button class="run">Run</button>
+        <button class="stop" disabled>Stop</button>
+      </div>
+    </div>
+    <button class="files-toggle">▸ Files &amp; logs</button>
+    <div class="files"></div>`;
+  grid.appendChild(card);
+  const els = {
+    emoji: card.querySelector('.emoji'), name: card.querySelector('.name'),
+    status: card.querySelector('.status'), desc: card.querySelector('.desc'),
+    task: card.querySelector('.current-task'), feed: card.querySelector('.feed'),
+    lastrun: card.querySelector('.lastrun'), input: card.querySelector('textarea'),
+    runBtn: card.querySelector('button.run'), stopBtn: card.querySelector('button.stop'),
+    filesToggle: card.querySelector('.files-toggle'), files: card.querySelector('.files'),
+  };
+  els.runBtn.onclick = async () => {
+    const task = els.input.value.trim();
+    if (!task) return;
+    els.runBtn.disabled = true;
+    const r = await fetch('/api/run', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({agent: a.name, task})});
+    const j = await r.json();
+    if (!j.ok) { alert(j.message || j.error); els.runBtn.disabled = false; }
+    else els.input.value = '';
+    refresh();
+  };
+  els.stopBtn.onclick = async () => {
+    await fetch('/api/stop', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({agent: a.name})});
+    refresh();
+  };
+  els.filesToggle.onclick = async () => {
+    const open = els.files.classList.toggle('open');
+    els.filesToggle.textContent = (open ? '▾' : '▸') + ' Files & logs';
+    if (open) {
+      els.files.innerHTML = '<h4>loading…</h4>';
+      const j = await (await fetch('/api/data?agent=' + encodeURIComponent(a.name))).json();
+      els.files.innerHTML = '';
+      for (const f of j.files) {
+        const h = document.createElement('h4');
+        h.textContent = `${f.title} — ${f.path}`;
+        const pre = document.createElement('pre');
+        pre.textContent = f.content;
+        els.files.append(h, pre);
+      }
+      if (!j.files.length) els.files.innerHTML = '<h4>no data sources configured</h4>';
+    }
+  };
+  cards[a.name] = els;
+  return els;
+}
+
+function updateCard(a) {
+  const els = cards[a.name] || buildCard(a);
+  els.emoji.textContent = a.emoji;
+  els.name.textContent = a.name;
+  els.desc.textContent = a.description;
+  const running = a.status === 'running';
+  let statusCls = a.status;
+  if (!running && a.lastRun) statusCls = a.lastRun.ok ? 'done' : 'error';
+  if (!running && !a.lastRun) statusCls = 'idle';
+  els.status.className = 'status ' + statusCls;
+  els.status.textContent = running ? 'running' : statusCls;
+  els.task.textContent = running ? '▶ ' + a.task : '';
+  els.runBtn.disabled = running;
+  els.stopBtn.disabled = !running;
+  if (a.lastRun && !running) {
+    els.lastrun.style.display = '';
+    const lr = a.lastRun;
+    els.lastrun.innerHTML = `<b class="${lr.ok ? 'ok' : 'fail'}">${lr.ok ? 'last run ok' : 'last run failed'}</b>
+      — ${fmtAgo(lr.finished)}, ${lr.duration}s${lr.cost != null ? ', $' + lr.cost.toFixed(2) : ''}<br>`;
+    const t = document.createElement('span');
+    t.textContent = lr.task.length > 120 ? lr.task.slice(0, 120) + '…' : lr.task;
+    els.lastrun.appendChild(t);
+  } else if (running) {
+    els.lastrun.style.display = 'none';
+  }
+  // Rebuild feed from server state only when the card is fresh or server has more
+  if (a.feed && a.feed.length && els.feed.dataset.count !== String(a.feed.length)) {
+    els.feed.innerHTML = '';
+    for (const ev of a.feed) feedLine(els.feed, ev);
+    els.feed.dataset.count = String(a.feed.length);
+  }
+}
+
+async function refresh() {
+  try {
+    const j = await (await fetch('/api/agents')).json();
+    for (const a of j.agents) updateCard(a);
+  } catch (e) { /* server down; SSE handler shows state */ }
+}
+
+function connectSSE() {
+  const es = new EventSource('/api/events');
+  es.onopen = () => { conn.className = 'live'; conn.textContent = 'live'; };
+  es.onerror = () => { conn.className = 'dead'; conn.textContent = 'reconnecting…'; };
+  es.onmessage = (m) => {
+    const ev = JSON.parse(m.data);
+    const els = cards[ev.agent];
+    if (!els) return;
+    const empty = els.feed.querySelector('.empty');
+    if (empty) empty.remove();
+    feedLine(els.feed, ev);
+    els.feed.dataset.count = String(Number(els.feed.dataset.count || 0) + 1);
+    if (ev.kind === 'done' || ev.kind === 'error') setTimeout(refresh, 400);
+  };
+}
+
+refresh();
+connectSSE();
+setInterval(refresh, 7000);
+</script>
+</body>
+</html>
