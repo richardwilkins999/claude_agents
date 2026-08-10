@@ -32,6 +32,14 @@ case "${1:-}" in
     done
     echo "== now default =="
     wpctl status | grep -A3 -E "Sinks|Sources" | grep '\*' || true
+    # follow the default device (the headset) for BOTH mic and speakers
+    ENVF="$HOME/agent-dashboard/voice.env"
+    if [ -f "$ENVF" ]; then
+      sed -i 's/^VOICE_MIC=.*/VOICE_MIC=pipewire/; s/^VOICE_OUT=.*/VOICE_OUT=pipewire/' "$ENVF"
+    else
+      printf 'VOICE_MIC=pipewire\nVOICE_OUT=pipewire\n' > "$ENVF"
+    fi
+    echo "voice.env now follows the default device (your headset)."
     echo "Restarting voice daemon on the new device…"
     systemctl --user restart agent-voice
     echo "Done. Say 'Bob' or 'Claire'."

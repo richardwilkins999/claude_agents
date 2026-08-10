@@ -1057,12 +1057,14 @@ def set_agent_model(agent, model):
         return {"error": f"unknown model {model!r}",
                 "options": model_options()}, 400
     cfg = load_models()
-    if agent == "jarvis":
-        cfg["jarvis"] = model
+    if agent in ("jarvis", "claire", "bob"):   # orchestrators, not subagents
+        key = "claire" if agent == "jarvis" else agent
+        cfg[key] = model
         save_models(cfg)
-        return {"ok": True, "agent": "jarvis", "model": model,
-                "note": "applies after: systemctl --user restart agent-jarvis "
-                        "(ends his current conversation)"}, 200
+        svc = "agent-bob" if key == "bob" else "agent-claire"
+        return {"ok": True, "agent": key, "model": model,
+                "note": f"applies after: systemctl --user restart {svc} "
+                        f"(starts a fresh conversation)"}, 200
     f = AGENT_DIR / f"{agent}.md"
     if not f.is_file():
         return {"error": f"unknown agent {agent!r}"}, 404

@@ -52,9 +52,16 @@ text-to-speech → speakers. Fully offline except the LLM calls. Say "Bob …" o
   and it uses it automatically — `voice-bt scan` then `voice-bt <MAC>` pairs,
   sets it default, and restarts the daemon. Or pin a device in `voice.env`
   (`VOICE_MIC` / `VOICE_OUT`; e.g. `plughw:1,0` for the analog mic).
-- Models live in `~/voice/` (not in the repo, ~170MB): `vosk-model/` (STT) and
-  `bob.onnx` / `claire.onnx` (Piper voices — en_GB alan / jenny). Reinstall with
-  `pip install vosk piper-tts` and re-download per the daemon's docstring.
+- STT is **faster-whisper** (`small.en`), far more accurate than the small Vosk
+  model it replaced (Vosk heard "Claire" as "clear", breaking routing); Vosk
+  remains as a fallback via `VOICE_STT=vosk`.
+- The daemon buffers a **whole utterance** (dispatches after ~1.2 s of silence),
+  **gates on wake words** (only speech addressed to Bob/Claire costs a turn,
+  plus a 25 s follow-up window), **suppresses its own echo**, auto-calibrates the
+  mic's noise floor, and **speaks replies sentence-by-sentence as they stream**.
+- Models live in `~/voice/` (not in the repo, ~400MB): `whisper/`, `vosk-model/`,
+  and `bob.onnx` / `claire.onnx` (Piper voices — en_GB alan / jenny). Reinstall
+  with `pip install faster-whisper vosk piper-tts`; models re-download on first run.
 - There's also a browser Voice Console at `/voice` (Web Speech API) for when
   you're at the screen — but the local daemon is the hands-free path.
 
