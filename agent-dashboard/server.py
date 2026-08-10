@@ -55,6 +55,13 @@ ALLOWED_TOOLS = {
     "resume-writer": "Task,Agent,Bash,Read,Write,Glob,Grep",
     "portfolio-tracker": ("Task,Agent,Bash,Read,Write,Glob,Grep,"
                           "mcp__alpaca,mcp__saxo,mcp__moomoo"),
+    # Pipeline analysts + debate — need web/bash to fetch data and Write to
+    # save their per-ticker reports (matches each agent's own tools: line).
+    "fundamental-analyst": "Task,Agent,Bash,Read,Write,Glob,Grep,WebSearch,WebFetch",
+    "technical-analyst": "Task,Agent,Bash,Read,Write,Glob,Grep,WebFetch",
+    "news-analyst": "Task,Agent,Read,Write,Glob,Grep,WebSearch,WebFetch",
+    "bull-researcher": "Task,Agent,Read,Write,Glob,Grep",
+    "bear-researcher": "Task,Agent,Read,Write,Glob,Grep",
 }
 DEFAULT_TOOLS = "Task,Agent,Read,Glob,Grep"
 

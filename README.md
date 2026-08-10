@@ -38,3 +38,28 @@ Real credentials (`brokers.env`, `alpaca.env`, `telegram.env`), personal data
    `alpaca-mcp-server`, `moomoo-api-mcp`.
 5. Copy `*.env.example` to real `.env` files and fill in credentials.
 6. `systemctl --user enable --now agent-dashboard agent-jarvis`
+
+## Testing
+
+The suite lives in `agent-dashboard/tests/` and uses only the Python standard
+library (`unittest`) — no pytest, no pip installs. Three layers:
+
+| File | What it covers | Needs |
+|---|---|---|
+| `test_server.py` | Server logic in isolation: fee models, currency-aware `execute_fill` (FX conversion, cash debit/credit, insufficient-cash guard), the **approval-token gate** (mint → verify → duplicate-block → reject), account top-ups, price-alert CRUD, front-matter parsing, report stem-aliasing, model selection. | nothing — offline, network + Jarvis are stubbed, all file paths redirected to a temp dir (touches no real data) |
+| `test_agents.py` | Every agent definition in `~/.claude/agents`: well-formed front-matter, correct model assignment, and **role safety invariants** — executor is paper-only + verifies the approval token + treats the stop-loss as primary + records fills via the server; screener may never write theses/approvals; analysts write signed reports to the right paths; bull reads analysts, bear rebuts bull; tracker is read-only with strict-JSON output; media-librarian never deletes. Also asserts the dashboard grants each pipeline agent the tools it needs (the bug that motivated the suite). | reads the real agent files |
+| `test_live.py` | Smoke tests against the running services: every page route serves, API shapes are right, live FX is plausible, and the safety endpoints reject a spoofed approval and bad fills. Read-only — places no real trades. | auto-skips if the dashboard isn't running |
+
+### Run
+
+```sh
+cd ~/agent-dashboard
+./tests/run.sh          # all three layers (live auto-skips if services are down)
+./tests/run.sh offline  # just the offline + agent tests
+python3 -m unittest tests.test_server -v   # one layer, verbose
+```
+
+Run the suite after editing `server.py`, any agent definition, or before a
+release. The offline layers need no services and finish in well under a second;
+the safety-critical paths (money math and the approval gate) are covered there
+so they can be checked anywhere, anytime.
