@@ -122,11 +122,15 @@ const esc = (s) => { const d = document.createElement("span"); d.textContent = s
 const ago = (t) => { const m = (Date.now()/1000 - t)/60;
   return m < 1 ? "now" : m < 60 ? Math.floor(m)+"m ago" : m < 1440 ? Math.floor(m/60)+"h ago" : Math.floor(m/1440)+"d ago"; };
 const AGENT = decodeURIComponent(location.pathname.split("/agent/")[1] || "").replace(/\/$/, "");
-const IS_JARVIS = AGENT === "jarvis";
+const ORCH = { jarvis:{name:"Claire",port:7788}, claire:{name:"Claire",port:7788}, bob:{name:"Bob",port:7789} };
+const IS_JARVIS = AGENT in ORCH;
+const ORCH_PORT = (ORCH[AGENT]||{}).port || 7788;
 document.title = AGENT;
 
 const CONFIG = {
-  "jarvis":            { emoji:"🤖", sections:["approvals","links"] },
+  "jarvis":            { emoji:"🔵", sections:["approvals","links"] },
+  "claire":            { emoji:"🔵", sections:["approvals","links"] },
+  "bob":               { emoji:"🟡", sections:["links"] },
   "trading-researcher":{ emoji:"📈", sections:["files"] },
   "fundamental-analyst":{ emoji:"📊", sections:["reports"] },
   "technical-analyst": { emoji:"📉", sections:["reports"] },
@@ -139,7 +143,7 @@ const CONFIG = {
 };
 const cfg = CONFIG[AGENT] || { emoji:"🤖", sections:["files"] };
 $("h-emoji").textContent = cfg.emoji;
-$("h-name").textContent = AGENT;
+$("h-name").textContent = (ORCH[AGENT]||{}).name || AGENT;
 
 function panel(title) {
   const p = document.createElement("div"); p.className = "panel";
@@ -164,7 +168,7 @@ let jseq = 0;
 async function pollHeader() {
   if (IS_JARVIS) {
     try {
-      const s = await (await fetch("http://127.0.0.1:7788/feed?since=" + jseq)).json();
+      const s = await (await fetch(`http://127.0.0.1:${ORCH_PORT}/feed?since=${jseq}`)).json();
       $("h-status").textContent = s.busy ? "working" : "idle";
       $("h-status").className = "status" + (s.busy ? " running" : "");
       $("h-desc").textContent = "The orchestrator and arbitrator: plans work, delegates to the specialists, "
@@ -205,7 +209,7 @@ async function ask() {
   ans.style.display = "block"; ans.className = ""; ans.textContent = "thinking…";
   if (IS_JARVIS) {
     try {
-      const r = await fetch("http://127.0.0.1:7788/ask", { method:"POST",
+      const r = await fetch(`http://127.0.0.1:${ORCH_PORT}/ask`, { method:"POST",
         headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ text: q }) });
       const reader = r.body.getReader(); const dec = new TextDecoder();
       let buf = "", texts = [];
@@ -223,7 +227,7 @@ async function ask() {
           if (ev.kind === "error") { ans.className = "err"; ans.textContent = ev.text || "error"; }
         }
       }
-    } catch (e) { ans.className = "err"; ans.textContent = "Jarvis unreachable: " + e.message; }
+    } catch (e) { ans.className = "err"; ans.textContent = "Claire unreachable: " + e.message; }
     return;
   }
   // other agents: dispatch a headless run; the reply arrives in the live feed
@@ -239,7 +243,7 @@ async function ask() {
 async function secReports() {
   const host = panel("This agent's reports (newest first)");
   const d = await (await fetch("/api/agent-reports?agent=" + AGENT)).json();
-  if (!d.reports.length) { host.textContent = "No reports yet — run a pipeline analysis from Jarvis."; return; }
+  if (!d.reports.length) { host.textContent = "No reports yet — run a pipeline analysis from Claire."; return; }
   host.className = ""; host.innerHTML = "";
   for (const r of d.reports) {
     const div = document.createElement("div"); div.className = "rep";
@@ -333,7 +337,7 @@ async function secApprovals() {
         const r = await (await fetch("/api/thesis-action", { method:"POST",
           headers:{ "Content-Type":"application/json" },
           body: JSON.stringify({ file: t.file, action: "approve", size_usd: n }) })).json();
-        alert(r.ok ? "Approved — Jarvis is executing it now (watch his feed)." : (r.error || "failed"));
+        alert(r.ok ? "Approved — Claire is executing it now (watch his feed)." : (r.error || "failed"));
         load();
       };
       div.querySelector(".no").onclick = async () => {
@@ -400,7 +404,7 @@ async function secFiles() {
 function secLinks() {
   const host = panel("Quick actions");
   host.className = ""; host.innerHTML = `
-    <p><a href="http://127.0.0.1:7788/" target="_blank">💬 Open the full Jarvis chat →</a></p>
+    <p><a href="http://127.0.0.1:7788/" target="_blank">💬 Open the full Claire →</a></p>
     <p style="margin-top:6px"><a href="/trading">📈 Trading Desk (pipeline view) →</a></p>`;
 }
 
@@ -437,7 +441,7 @@ async function secModel() {
 const SECTIONS = { reports: secReports, approvals: secApprovals, brokers: secBrokers,
                    ledger: secLedger, files: secFiles, links: secLinks };
 (async () => { await secModel(); for (const s of cfg.sections) await SECTIONS[s](); })();
-if (IS_JARVIS) $("ask-title").textContent = "Talk to Jarvis";
+if (IS_JARVIS) $("ask-title").textContent = "Talk to Claire";
 
 pollHeader(); setInterval(pollHeader, 3500);
 

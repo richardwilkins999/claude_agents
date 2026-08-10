@@ -119,7 +119,7 @@
     <div id="chart"></div>
     <div id="rsi"></div>
     <div class="actions">
-      <button class="primary" id="pipeline" disabled>🚀 Send to Jarvis — full pipeline</button>
+      <button class="primary" id="pipeline" disabled>🚀 Send to Claire — full pipeline</button>
       <button id="run-tech" disabled>Run technical analysis</button>
       <button id="run-fund" disabled>Run fundamental analysis</button>
       <button id="run-news" disabled>Run news &amp; sentiment</button>
@@ -387,12 +387,12 @@ async function loadAnalysis() {
 }
 
 $("pipeline").onclick = async () => {
-  if (!confirm(`Send ${curName} (${curSymbol}) to Jarvis for the full pipeline? (analysis only — nothing trades without your approval)`)) return;
+  if (!confirm(`Send ${curName} (${curSymbol}) to Claire for the full pipeline? (analysis only — nothing trades without your approval)`)) return;
   const r = await (await fetch("/api/pipeline", { method:"POST",
     headers:{ "Content-Type":"application/json" },
     body: JSON.stringify({ symbol: curSymbol, name: curName }) })).json();
   $("actmsg").textContent = r.ok
-    ? "🚀 Dispatched — watch Jarvis on Mission Control; the verdict lands in your approvals."
+    ? "🚀 Dispatched — watch Claire on Mission Control; the verdict lands in your approvals."
     : (r.error || "failed");
 };
 

@@ -44,7 +44,7 @@
   <a href="/markets">🌍 Markets</a>
   <a href="/trading">📈 Trading Desk</a>
   <a href="/control">🕹️ Agent Control</a>
-  <a href="http://127.0.0.1:7788/" target="_blank">🤖 Jarvis</a>
+  <a href="http://127.0.0.1:7788/" target="_blank">🔵 Claire</a>
   <span id="updated">loading…</span>
 </header>
 
@@ -145,7 +145,7 @@ async function poll() {
       $("updated").textContent = "no ledger yet";
       $("holdings").textContent = $("closed").textContent =
         "No ledger yet — run the portfolio-tracker agent (it runs daily automatically, " +
-        "or ask Jarvis: “update my portfolio”).";
+        "or ask Claire: “update my portfolio”).";
       return;
     }
     render(d);
@@ -198,7 +198,7 @@ async function pollAlerts() {
     const host = $("alerts"); host.className = ""; host.innerHTML = "";
     host.insertAdjacentHTML("beforeend",
       `<div class="venue-note">Checked every ${d.config.check_interval_min} min. Open positions automatically
-       get a "down ${d.config.default_stop_pct}% from entry" trigger. A triggered alert wakes Jarvis to
+       get a "down ${d.config.default_stop_pct}% from entry" trigger. A triggered alert wakes Claire to
        evaluate — a sell recommendation then appears in your approvals. Nothing sells without you.</div>`);
     for (const r of d.rules || []) {
       const row = document.createElement("div");

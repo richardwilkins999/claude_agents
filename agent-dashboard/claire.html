@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C.L.A.I.R.E.</title>
+<style>
+  :root {
+    --bg: #06090f;
+    --panel: #0b1220;
+    --line: #16233b;
+    --cyan: #35d6ff;
+    --cyan-dim: #1a7c99;
+    --text: #d7e6f2;
+    --muted: #5d7590;
+    --user: #12203a;
+    --err: #ff5d6c;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    background: radial-gradient(1200px 600px at 50% -200px, #0d1a2e 0%, var(--bg) 60%);
+    color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column;
+  }
+
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 20px; border-bottom: 1px solid var(--line);
+    background: rgba(11, 18, 32, .8); backdrop-filter: blur(6px);
+    position: sticky; top: 0; z-index: 5;
+  }
+  .core {
+    width: 34px; height: 34px; border-radius: 50%; position: relative; flex: none;
+    background: radial-gradient(circle, #bdf3ff 0%, var(--cyan) 35%, #0a3d52 75%, transparent 76%);
+    box-shadow: 0 0 18px 2px rgba(53, 214, 255, .55), inset 0 0 6px rgba(255,255,255,.7);
+    animation: pulse 3s ease-in-out infinite;
+  }
+  .core::after {
+    content: ""; position: absolute; inset: -6px; border-radius: 50%;
+    border: 1px solid rgba(53, 214, 255, .35);
+  }
+  body.busy .core { animation: pulse .9s ease-in-out infinite; }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 14px 1px rgba(53,214,255,.45), inset 0 0 6px rgba(255,255,255,.7); }
+    50%      { box-shadow: 0 0 26px 6px rgba(53,214,255,.8),  inset 0 0 9px rgba(255,255,255,.9); }
+  }
+  h1 { font-size: 17px; letter-spacing: .35em; font-weight: 600; color: var(--cyan); }
+  #state { font-size: 12px; color: var(--muted); letter-spacing: .08em; }
+  header .spacer { flex: 1; }
+  header button {
+    background: none; border: 1px solid var(--line); color: var(--muted);
+    border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer;
+  }
+  header button:hover { color: var(--cyan); border-color: var(--cyan-dim); }
+  header button.on { color: var(--cyan); border-color: var(--cyan); }
+
+  #chat {
+    flex: 1; overflow-y: auto; padding: 22px 0 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .wrap { width: min(860px, 94%); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 82%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.user  { align-self: flex-end; background: var(--user); border: 1px solid #1d3358; border-bottom-right-radius: 4px; }
+  .msg.claire {
+    align-self: flex-start; background: var(--panel); border: 1px solid var(--line);
+    border-left: 2px solid var(--cyan); border-bottom-left-radius: 4px;
+    box-shadow: 0 0 14px rgba(53, 214, 255, .06);
+  }
+  .msg.error { align-self: flex-start; border-left: 2px solid var(--err); color: var(--err); background: var(--panel); }
+  .tool {
+    align-self: flex-start; font-family: ui-monospace, "Cascadia Mono", monospace;
+    font-size: 12px; color: var(--muted); padding: 1px 14px;
+  }
+  .tool::before { content: "▸ "; color: var(--cyan-dim); }
+  .cost { align-self: flex-start; font-size: 11px; color: var(--muted); padding: 0 14px 6px; }
+  .typing { align-self: flex-start; color: var(--cyan-dim); padding: 0 14px; font-size: 13px; }
+  .typing span { animation: blink 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay: .2s; }
+  .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+
+  footer {
+    border-top: 1px solid var(--line); background: rgba(11, 18, 32, .8);
+    padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+  }
+  .bar { width: min(860px, 94%); margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; }
+  textarea {
+    flex: 1; resize: none; max-height: 140px;
+    background: #0a1526; color: var(--text); border: 1px solid var(--line);
+    border-radius: 12px; padding: 11px 14px; font: inherit; outline: none;
+  }
+  textarea:focus { border-color: var(--cyan-dim); box-shadow: 0 0 10px rgba(53,214,255,.12); }
+  .bar button {
+    height: 44px; min-width: 44px; border-radius: 12px; border: 1px solid var(--line);
+    background: #0a1526; color: var(--cyan); font-size: 17px; cursor: pointer;
+  }
+  .bar button:hover { border-color: var(--cyan-dim); }
+  #mic.rec { color: #ff5d6c; border-color: #ff5d6c; animation: blink 1s infinite; }
+  #send { background: linear-gradient(180deg, #103049, #0b2236); border-color: var(--cyan-dim); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <div class="core"></div>
+  <div>
+    <h1>C.L.A.I.R.E.</h1>
+    <div id="state">connecting…</div>
+  </div>
+  <div class="spacer"></div>
+  <button id="speak" title="Speak replies aloud">🔈 voice off</button>
+  <button id="reset" title="Start a fresh conversation">reset</button>
+</header>
+
+<main id="chat"><div class="wrap" id="log">
+  <div class="msg claire">Trading desk ready. What shall we work on?</div>
+</div></main>
+
+<footer><div class="bar">
+  <textarea id="input" rows="1" placeholder="Ask Claire… (Enter to send, Shift+Enter for a new line)"></textarea>
+  <button id="mic" title="Voice input">🎙</button>
+  <button id="send" title="Send">➤</button>
+</div></footer>
+
+<script>
+const log = document.getElementById("log");
+const chat = document.getElementById("chat");
+const input = document.getElementById("input");
+const stateEl = document.getElementById("state");
+let speakOn = false, busyLocal = false;
+
+function el(cls, text) {
+  const d = document.createElement("div");
+  d.className = cls;
+  d.textContent = text;
+  log.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+
+function say(text) {
+  if (!speakOn || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const v = speechSynthesis.getVoices().find(v => /en[-_]GB/i.test(v.lang));
+  if (v) u.voice = v;
+  u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+
+async function refreshState() {
+  try {
+    const s = await (await fetch("/status")).json();
+    const busy = s.busy || busyLocal;
+    document.body.classList.toggle("busy", busy);
+    stateEl.textContent = busy ? ("working: " + (s.task || "…")) : "online · idle";
+  } catch { stateEl.textContent = "offline — is agent-claire running?"; }
+}
+setInterval(refreshState, 4000); refreshState();
+
+async function post(path, payload) {
+  busyLocal = true; refreshState();
+  const typing = el("typing", "");
+  typing.innerHTML = "<span>●</span> <span>●</span> <span>●</span>";
+  try {
+    const r = await fetch(path, { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload) });
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.kind === "text" && ev.text) { el("msg claire", ev.text); say(ev.text); }
+        else if (ev.kind === "tool") el("tool", ev.text);
+        else if (ev.kind === "done") {
+          if (ev.text) { el("msg claire", ev.text); say(ev.text); }
+          if (ev.cost != null) el("cost", "$" + ev.cost.toFixed(2));
+        }
+        else if (ev.kind === "error") el("msg error", ev.text || "error");
+      }
+    }
+  } catch (e) {
+    el("msg error", "Claire unreachable: " + e.message);
+  } finally {
+    typing.remove(); busyLocal = false; refreshState();
+  }
+}
+
+function send() {
+  const text = input.value.trim();
+  if (!text || busyLocal) return;
+  input.value = ""; input.style.height = "auto";
+  el("msg user", text);
+  post("/ask", { text });
+}
+
+document.getElementById("send").onclick = send;
+document.getElementById("reset").onclick = () => {
+  if (busyLocal) return;
+  log.innerHTML = "";
+  el("msg claire", "Fresh slate. What shall we work on?");
+  post("/reset", {});
+};
+document.getElementById("speak").onclick = (e) => {
+  speakOn = !speakOn;
+  e.target.textContent = speakOn ? "🔊 voice on" : "🔈 voice off";
+  e.target.classList.toggle("on", speakOn);
+  if (!speakOn) speechSynthesis.cancel();
+};
+
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
+input.addEventListener("input", () => {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 140) + "px";
+});
+
+// Voice input (Chrome Web Speech API)
+const mic = document.getElementById("mic");
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  const rec = new SR();
+  rec.lang = "en-GB"; rec.interimResults = true;
+  let listening = false;
+  mic.onclick = () => { listening ? rec.stop() : rec.start(); };
+  rec.onstart = () => { listening = true; mic.classList.add("rec"); };
+  rec.onend = () => {
+    listening = false; mic.classList.remove("rec");
+    if (input.value.trim()) send();
+  };
+  rec.onresult = (e) => {
+    input.value = Array.from(e.results).map(r => r[0].transcript).join("");
+  };
+  rec.onerror = () => { listening = false; mic.classList.remove("rec"); };
+} else {
+  mic.style.display = "none";
+}
+</script>
+</body>
+</html>

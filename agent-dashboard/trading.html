@@ -114,7 +114,7 @@
     <a href="/portfolio">📒 Portfolio</a>
     <a href="/">🌐 Mission Control</a>
     <a href="/control">🕹️ Agent Control</a>
-    <a href="http://127.0.0.1:7788/" target="_blank">🤖 Jarvis chat</a>
+    <a href="http://127.0.0.1:7788/" target="_blank">🔵 Claire</a>
   </div>
   <span id="portchip">portfolio: …</span>
 </header>
@@ -134,7 +134,7 @@
   </div>
 
   <div class="panel">
-    <h2>Jarvis — live</h2>
+    <h2>Claire — live</h2>
     <div id="jstate"><span class="dot"></span><span id="jtext">connecting…</span></div>
     <div id="jfeed"></div>
     <h2 style="margin-top:16px">Paper portfolio</h2>
@@ -150,7 +150,7 @@
 <div class="cols">
   <div class="panel">
     <h2>Analyzed tickers</h2>
-    <div id="analyses" class="empty">none yet — ask Jarvis to analyze a stock</div>
+    <div id="analyses" class="empty">none yet — ask Claire to analyze a stock</div>
   </div>
   <div class="panel">
     <h2>Theses &amp; verdicts</h2>
@@ -306,9 +306,9 @@ function drillDown(name) {
   const a = agentState[name];
   let html = "";
   if (name === "jarvis") {
-    html = `<p>Jarvis is the arbitrator: he weighs the bull and bear cases, writes the verdict
+    html = `<p>Claire is the arbitrator: he weighs the bull and bear cases, writes the verdict
       into a thesis file, and always asks Richard before anything is executed.</p>
-      <p style="margin-top:8px"><a href="http://127.0.0.1:7788/" target="_blank">Open Jarvis chat →</a></p>`;
+      <p style="margin-top:8px"><a href="http://127.0.0.1:7788/" target="_blank">Open Claire →</a></p>`;
   } else {
     html = `<p class="empty">${esc(a?.description || "")}</p>`;
     if (a?.lastRun) html += `<div class="rep"><div class="rh"><b>last dashboard run</b>
@@ -342,7 +342,7 @@ async function pollAgents() {
 
 /* =========================== jarvis feed =========================== */
 let jseq = 0, jarvisBusy = false;
-async function pollJarvis() {
+async function pollClaire() {
   try {
     const d = await (await fetch(`http://127.0.0.1:7788/feed?since=${jseq}`)).json();
     jarvisBusy = d.busy;
@@ -439,9 +439,9 @@ async function pollPortfolio() {
 
 /* ============================== boot ============================== */
 mkCharts(); renderPipeline();
-pollAgents(); pollJarvis(); pollAnalyses(); pollTheses(); pollPortfolio();
+pollAgents(); pollClaire(); pollAnalyses(); pollTheses(); pollPortfolio();
 setInterval(pollAgents, 6000);
-setInterval(pollJarvis, 3000);
+setInterval(pollClaire, 3000);
 setInterval(pollAnalyses, 15000);
 setInterval(pollTheses, 20000);
 setInterval(pollPortfolio, 30000);

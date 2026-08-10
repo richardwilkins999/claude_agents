@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Console</title>
+<style>
+  :root {
+    --bg:#06090f; --panel:#0b1220; --line:#16233b; --text:#d7e6f2; --muted:#5d7590;
+    --bob:#f5b944; --claire:#35d6ff; --green:#26a69a; --red:#ef5350;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:radial-gradient(1200px 700px at 50% -150px,#0d1a2e 0%,var(--bg) 60%);
+    color:var(--text); font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+    min-height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:14px; padding:14px 20px;
+    border-bottom:1px solid var(--line); }
+  h1 { font-size:16px; letter-spacing:.28em; color:var(--text); font-weight:600; }
+  .nav { margin-left:auto; display:flex; gap:14px; font-size:13px; }
+  a { color:var(--claire); text-decoration:none; }
+
+  .orbs { display:flex; justify-content:center; gap:60px; padding:26px 0 8px; }
+  .orb { text-align:center; }
+  .ball { width:96px; height:96px; border-radius:50%; margin:0 auto 8px; position:relative;
+    transition:transform .2s; }
+  .orb.bob .ball { background:radial-gradient(circle,#ffe6a8 0%,var(--bob) 45%,#5a3d05 78%,transparent 79%);
+    box-shadow:0 0 26px 3px rgba(245,185,68,.4); }
+  .orb.claire .ball { background:radial-gradient(circle,#bdf3ff 0%,var(--claire) 40%,#0a3d52 78%,transparent 79%);
+    box-shadow:0 0 26px 3px rgba(53,214,255,.4); }
+  .orb.active .ball { animation:pulse .8s ease-in-out infinite; transform:scale(1.06); }
+  .orb.speaking .ball { animation:pulse .4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 40px 10px currentColor; opacity:.85; } }
+  .orb.bob { color:var(--bob); } .orb.claire { color:var(--claire); }
+  .orb .who { font-weight:600; letter-spacing:.08em; }
+  .orb .role { font-size:11px; color:var(--muted); }
+
+  #status { text-align:center; color:var(--muted); font-size:13px; min-height:20px; padding:4px; }
+  #partial { text-align:center; color:var(--claire); font-size:15px; min-height:24px; font-style:italic; padding:0 20px; }
+
+  #log { flex:1; overflow-y:auto; padding:12px 0 8px; }
+  .wrap { width:min(760px,92%); margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+  .msg { max-width:82%; padding:9px 14px; border-radius:14px; white-space:pre-wrap; }
+  .msg.you { align-self:flex-end; background:#12203a; border:1px solid #1d3358; }
+  .msg.bob { align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-left:2px solid var(--bob); }
+  .msg.claire { align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-left:2px solid var(--claire); }
+  .msg .tag { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); display:block; margin-bottom:2px; }
+  .msg.bob .tag { color:var(--bob); } .msg.claire .tag { color:var(--claire); }
+
+  footer { border-top:1px solid var(--line); padding:14px 0 max(16px,env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; align-items:center; gap:10px; }
+  #mic { width:76px; height:76px; border-radius:50%; border:2px solid var(--line);
+    background:#0a1526; color:var(--text); font-size:28px; cursor:pointer; transition:.15s; }
+  #mic.listening { border-color:var(--red); color:var(--red); box-shadow:0 0 24px rgba(239,83,80,.5);
+    animation:pulse 1.1s infinite; }
+  .hint { color:var(--muted); font-size:12px; text-align:center; max-width:600px; padding:0 16px; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row input { background:#0a1526; border:1px solid var(--line); color:var(--text);
+    border-radius:10px; padding:9px 12px; font:inherit; width:min(520px,80vw); outline:none; }
+  .row button { background:#0a1526; border:1px solid var(--line); color:var(--text);
+    border-radius:10px; padding:9px 14px; cursor:pointer; }
+  .toggle { font-size:12px; color:var(--muted); display:flex; gap:6px; align-items:center; cursor:pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VOICE CONSOLE</h1>
+  <div class="nav">
+    <a href="/">🌐 Mission Control</a>
+    <a href="http://127.0.0.1:7789/" target="_blank">🟡 Bob</a>
+    <a href="http://127.0.0.1:7788/" target="_blank">🔵 Claire</a>
+  </div>
+</header>
+
+<div class="orbs">
+  <div class="orb bob" id="orb-bob"><div class="ball"></div><div class="who">BOB</div><div class="role">your assistant</div></div>
+  <div class="orb claire" id="orb-claire"><div class="ball"></div><div class="who">CLAIRE</div><div class="role">trading desk</div></div>
+</div>
+<div id="status">tap the mic and say “Bob…” or “Claire…”</div>
+<div id="partial"></div>
+
+<main id="log"><div class="wrap" id="wrap">
+  <div class="msg bob"><span class="tag">Bob</span>Hello Richard. Tap the mic and just talk to me — say “Claire” first if you want the trading desk. I'll route it.</div>
+</div></main>
+
+<footer>
+  <button id="mic" title="Hold a conversation">🎙</button>
+  <div class="row">
+    <input id="text" placeholder="…or type here (prefix “claire:” for the desk)">
+    <button id="send">Send</button>
+  </div>
+  <label class="toggle"><input type="checkbox" id="cont"> continuous (hands-free — keeps listening)</label>
+  <div class="hint">Default target is <b style="color:var(--bob)">Bob</b>. Say or type “<b style="color:var(--claire)">Claire</b>” to reach the trading desk; say “Bob” to switch back. Voice needs a Chromium browser.</div>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const wrap = $("wrap"), logEl = $("log");
+let target = "bob";               // who you're currently talking to
+let voices = [];
+const PORT = { bob: 7789, claire: 7788 };
+
+function loadVoices() { voices = speechSynthesis.getVoices(); }
+loadVoices(); speechSynthesis.onvoiceschanged = loadVoices;
+
+function pickVoice(who) {
+  // Bob: a lower/male en voice; Claire: a female en-GB voice, if available
+  const en = voices.filter(v => /^en/i.test(v.lang));
+  if (who === "claire")
+    return en.find(v => /female|Google UK English Female|Samantha|Zira/i.test(v.name))
+        || en.find(v => /en[-_]GB/i.test(v.lang)) || en[0];
+  return en.find(v => /male|Google UK English Male|Daniel|David/i.test(v.name))
+      || en.find(v => /en[-_]US/i.test(v.lang)) || en[0];
+}
+
+function speak(who, text) {
+  if (!text || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const v = pickVoice(who); if (v) u.voice = v;
+  u.rate = who === "bob" ? 1.02 : 1.06;
+  u.pitch = who === "bob" ? 0.9 : 1.1;
+  const orb = $("orb-" + who);
+  u.onstart = () => orb.classList.add("speaking");
+  u.onend = () => orb.classList.remove("speaking");
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+function bubble(cls, who, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  if (who) d.innerHTML = `<span class="tag">${who}</span>`;
+  d.appendChild(document.createTextNode(text));
+  wrap.appendChild(d); logEl.scrollTop = logEl.scrollHeight;
+  return d;
+}
+
+// route by wake word; returns {who, text}
+function route(raw) {
+  let t = raw.trim();
+  const m = t.match(/^\s*(bob|claire)\b[:,]?\s*/i);
+  if (m) { target = m[1].toLowerCase(); t = t.slice(m[0].length); }
+  return { who: target, text: t.trim() || raw.trim() };
+}
+
+async function send(raw) {
+  const { who, text } = route(raw);
+  if (!text) return;
+  $("orb-" + (who === "bob" ? "claire" : "bob")).classList.remove("active");
+  bubble("you", null, (who === "claire" ? "→ Claire  " : "→ Bob  ") + text);
+  const orb = $("orb-" + who); orb.classList.add("active");
+  $("status").textContent = who + " is thinking…";
+  const payload = who === "claire" ? "[from Richard, via voice] " + text : text;
+  try {
+    const r = await fetch(`http://127.0.0.1:${PORT[who]}/ask`, {
+      method:"POST", headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({ text: payload }) });
+    const reader = r.body.getReader(); const dec = new TextDecoder();
+    let buf = "", spokenParts = [], node = null;
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream:true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.kind === "text" && ev.text) {
+          node = bubble(who, who.toUpperCase(), ev.text); spokenParts.push(ev.text);
+        } else if (ev.kind === "tool") {
+          $("status").textContent = who + ": " + ev.text.slice(0, 60);
+        } else if (ev.kind === "done" && ev.text) {
+          node = bubble(who, who.toUpperCase(), ev.text); spokenParts.push(ev.text);
+        } else if (ev.kind === "error") {
+          bubble(who, who.toUpperCase(), "⚠ " + (ev.text || "error"));
+        }
+      }
+    }
+    orb.classList.remove("active");
+    const reply = spokenParts.join(". ");
+    if (reply) speak(who, reply);
+    $("status").textContent = "ready";
+    if ($("cont").checked) setTimeout(startListen, 400);  // hands-free loop
+  } catch (e) {
+    orb.classList.remove("active");
+    bubble(who, who.toUpperCase(), "unreachable: " + e.message);
+    $("status").textContent = who + " is offline";
+  }
+}
+
+$("send").onclick = () => { const t = $("text").value.trim(); if (t) { $("text").value = ""; send(t); } };
+$("text").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
+
+// --- speech recognition ---
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+if (SR) {
+  rec = new SR(); rec.lang = "en-GB"; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onstart = () => { listening = true; $("mic").classList.add("listening"); $("status").textContent = "listening…"; };
+  rec.onend = () => { listening = false; $("mic").classList.remove("listening"); $("partial").textContent = ""; };
+  rec.onerror = e => { $("status").textContent = "mic: " + e.error; };
+  rec.onresult = e => {
+    let interim = "", finalT = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalT += t; else interim += t;
+    }
+    $("partial").textContent = interim;
+    if (finalT.trim()) { $("partial").textContent = ""; send(finalT); }
+  };
+} else {
+  $("mic").style.display = "none";
+  $("status").textContent = "voice needs a Chromium browser — typing still works";
+}
+function startListen() { if (rec && !listening) { try { rec.start(); } catch {} } }
+$("mic").onclick = () => { if (!rec) return; listening ? rec.stop() : startListen(); };
+</script>
+</body>
+</html>

@@ -124,5 +124,23 @@ def code_post(url, body):
         return e.code
 
 
+def orch_up(port):
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=4).read()
+        return True
+    except Exception:
+        return False
+
+
+@unittest.skipUnless(orch_up(7788) and orch_up(7789), "Claire/Bob not running")
+class TestOrchestrators(unittest.TestCase):
+    def test_claire_and_bob_status(self):
+        for port in (7788, 7789):
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=6) as r:
+                d = json.load(r)
+            self.assertIn("busy", d)
+            self.assertIn("session_id", d)  # durability field present
+
+
 if __name__ == "__main__":
     unittest.main()

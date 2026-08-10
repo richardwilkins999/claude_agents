@@ -1335,7 +1335,7 @@ class Handler(BaseHTTPRequestHandler):
             self._html("index.html")
         elif url.path.startswith("/agent/"):
             name = url.path.split("/agent/", 1)[1].strip("/")
-            known = {a["name"] for a in parse_agents()} | {"jarvis"}
+            known = {a["name"] for a in parse_agents()} | {"jarvis", "claire", "bob"}
             if name in known:
                 self._html("agent.html")
             else:
@@ -1473,12 +1473,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "no ledger yet",
                             "hint": "run the portfolio-tracker agent"}, 404)
         elif url.path == "/portfolio":
-            body = (BASE_DIR / "portfolio.html").read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._html("portfolio.html")
+        elif url.path == "/voice":
+            self._html("voice.html")
         elif url.path == "/api/data":
             agent = parse_qs(url.query).get("agent", [""])[0]
             self._json({"files": read_data(agent)})

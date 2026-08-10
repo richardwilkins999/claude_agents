@@ -60,16 +60,19 @@
 <header>
   <h1>MISSION CONTROL</h1>
   <div class="nav">
+    <a href="/voice">🎙 Voice</a>
     <a href="/control">🕹️ Agent Control</a>
     <a href="/markets">🌍 Markets</a>
     <a href="/trading">📈 Trading Desk</a>
     <a href="/portfolio">📒 Portfolio</a>
-    <a href="http://127.0.0.1:7788/" target="_blank">🤖 Jarvis chat</a>
+    <a href="http://127.0.0.1:7789/" target="_blank">🟡 Bob</a>
+    <a href="http://127.0.0.1:7788/" target="_blank">🔵 Claire</a>
   </div>
 </header>
 
 <div class="strip">
-  <div class="tile"><div class="l">Jarvis</div><div id="t-jarvis" class="v off">…</div></div>
+  <div class="tile"><div class="l">Bob (master)</div><div id="t-bob" class="v off">…</div></div>
+  <div class="tile"><div class="l">Claire (trading)</div><div id="t-jarvis" class="v off">…</div></div>
   <div class="tile"><div class="l">Agents working</div><div id="t-running" class="v off">…</div></div>
   <div class="tile"><div class="l">Awaiting your approval</div><div id="t-pending" class="v off">…</div></div>
   <div class="tile"><div class="l">Alerts (24h)</div><div id="t-alerts" class="v off">…</div></div>
@@ -136,7 +139,7 @@
 
     <!-- agent nodes -->
     <g class="gnode" id="n-you" data-href="http://127.0.0.1:7788/" transform="translate(70,180)"><rect x="-46" y="-17" width="92" height="34" rx="9"/><text>🧑 you</text></g>
-    <g class="gnode" id="n-jarvis" data-href="/agent/jarvis" transform="translate(232,180)"><rect x="-50" y="-17" width="100" height="34" rx="9"/><text>🤖 jarvis</text></g>
+    <g class="gnode" id="n-jarvis" data-href="/agent/jarvis" transform="translate(232,180)"><rect x="-50" y="-17" width="100" height="34" rx="9"/><text>🔵 claire</text></g>
     <g class="gnode" id="n-researcher" data-href="/agent/trading-researcher" transform="translate(412,44)"><rect x="-56" y="-15" width="112" height="30" rx="8"/><text>📈 screener</text></g>
     <g class="gnode" id="n-fundamental" data-href="/agent/fundamental-analyst" transform="translate(412,118)"><rect x="-56" y="-15" width="112" height="30" rx="8"/><text>📊 fundamental</text></g>
     <g class="gnode" id="n-technical" data-href="/agent/technical-analyst" transform="translate(412,182)"><rect x="-56" y="-15" width="112" height="30" rx="8"/><text>📉 technical</text></g>
@@ -195,13 +198,18 @@ async function pollAgents() {
   } catch {}
 }
 
-async function pollJarvis() {
+async function pollClaire() {
   try {
     const s = await (await fetch("http://127.0.0.1:7788/status")).json();
     $("n-jarvis").classList.toggle("running", !!s.busy);
     $("t-jarvis").textContent = s.busy ? "working" : "online";
     $("t-jarvis").className = "v " + (s.busy ? "busy" : "ok");
   } catch { $("t-jarvis").textContent = "offline"; $("t-jarvis").className = "v warn"; }
+  try {
+    const b = await (await fetch("http://127.0.0.1:7789/status")).json();
+    $("t-bob").textContent = b.busy ? "working" : "online";
+    $("t-bob").className = "v " + (b.busy ? "busy" : "ok");
+  } catch { $("t-bob").textContent = "offline"; $("t-bob").className = "v warn"; }
 }
 
 async function pollMcp() {
@@ -241,8 +249,8 @@ async function pollPending() {
   } catch { $("t-watcher").textContent = "?"; }
 }
 
-pollAgents(); pollJarvis(); pollMcp(); pollPending();
-setInterval(pollAgents, 5000); setInterval(pollJarvis, 4000);
+pollAgents(); pollClaire(); pollMcp(); pollPending();
+setInterval(pollAgents, 5000); setInterval(pollClaire, 4000);
 setInterval(pollMcp, 30000); setInterval(pollPending, 15000);
 </script>
 </body>
