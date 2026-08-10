@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portfolio</title>
+<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root {
+    --bg:#06090f; --panel:#0b1220; --panel2:#0a1526; --line:#16233b;
+    --cyan:#35d6ff; --text:#d7e6f2; --muted:#5d7590;
+    --green:#26a69a; --red:#ef5350; --amber:#f5b944;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:radial-gradient(1200px 600px at 50% -200px,#0d1a2e 0%,var(--bg) 60%);
+    color:var(--text); font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+    padding:16px; max-width:1300px; margin:0 auto; }
+  a { color:var(--cyan); text-decoration:none; }
+  header { display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+  h1 { font-size:18px; letter-spacing:.2em; color:var(--cyan); font-weight:600; }
+  #updated { margin-left:auto; color:var(--muted); font-size:12px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  .panel h2 { font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .tile .l { font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
+  .tile .v { font-size:20px; font-weight:600; margin-top:2px; }
+  .up { color:var(--green); } .down { color:var(--red); }
+  #eqchart { height:220px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--muted); font-weight:500; font-size:11.5px; padding:4px; border-bottom:1px solid var(--line); }
+  td { padding:6px 4px; border-bottom:1px solid var(--line); }
+  .chip { font-size:10.5px; padding:1px 8px; border-radius:99px; border:1px solid var(--line); color:var(--muted); }
+  .empty { color:var(--muted); padding:8px 0; font-size:13px; }
+  .venue-note { color:var(--muted); font-size:12px; margin:4px 0 10px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:900px){ .cols { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>PORTFOLIO</h1>
+  <a href="/">🌐 Mission Control</a>
+  <a href="/markets">🌍 Markets</a>
+  <a href="/trading">📈 Trading Desk</a>
+  <a href="/control">🕹️ Agent Control</a>
+  <a href="http://127.0.0.1:7788/" target="_blank">🤖 Jarvis</a>
+  <span id="updated">loading…</span>
+</header>
+
+<div class="tiles" id="tiles"></div>
+
+<div class="panel"><h2>Equity curve (paper, all venues)</h2><div id="eqchart"></div>
+  <div id="eqmsg" class="empty" style="display:none">No history yet — the equity curve grows one point per day as the tracker runs.</div></div>
+
+<div class="cols">
+  <div class="panel"><h2>Current holdings</h2><div id="holdings" class="empty">loading…</div></div>
+  <div class="panel"><h2>Completed trades</h2><div id="closed" class="empty">loading…</div></div>
+</div>
+
+<div class="cols">
+  <div class="panel"><h2>Broker accounts — cash, top-ups &amp; fees</h2><div id="accounts" class="empty">loading…</div></div>
+  <div class="panel"><h2>Price alerts — sell triggers</h2><div id="alerts" class="empty">loading…</div></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => { const d = document.createElement("span"); d.textContent = s ?? ""; return d.innerHTML; };
+const money = (v) => v == null ? "—" : "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+const pl = (v, pct) => {
+  if (v == null) return "—";
+  const cls = v >= 0 ? "up" : "down", sign = v >= 0 ? "+" : "";
+  return `<span class="${cls}">${sign}${Number(v).toFixed(0)}${pct != null ? ` (${sign}${Number(pct).toFixed(1)}%)` : ""}</span>`;
+};
+
+let chart, areaS;
+function mkChart() {
+  chart = LightweightCharts.createChart($("eqchart"), {
+    layout: { background: { color: "transparent" }, textColor: "#5d7590", fontSize: 11 },
+    grid: { vertLines: { color: "#101b2e" }, horzLines: { color: "#101b2e" } },
+    rightPriceScale: { borderColor: "#16233b" },
+    timeScale: { borderColor: "#16233b" },
+  });
+  areaS = chart.addAreaSeries({ lineColor: "#35d6ff", topColor: "rgba(53,214,255,.25)",
+    bottomColor: "rgba(53,214,255,0)", lineWidth: 2 });
+  new ResizeObserver(() => chart.resize($("eqchart").clientWidth, 220)).observe($("eqchart"));
+}
+
+function render(d) {
+  $("updated").textContent = "ledger updated " + new Date(d.updated).toLocaleString();
+  const t = d.totals || {};
+  const winRate = t.trades_closed ? (t.wins / t.trades_closed * 100).toFixed(0) + "%" : "—";
+  $("tiles").innerHTML = `
+    <div class="tile"><div class="l">Total equity</div><div class="v">${money(t.equity)}</div></div>
+    <div class="tile"><div class="l">Unrealized P/L</div><div class="v">${pl(t.unrealized_pl)}</div></div>
+    <div class="tile"><div class="l">Realized P/L</div><div class="v">${pl(t.realized_pl)}</div></div>
+    <div class="tile"><div class="l">Closed trades</div><div class="v">${t.trades_closed ?? 0}</div></div>
+    <div class="tile"><div class="l">Win rate</div><div class="v">${winRate}</div></div>`;
+
+  const hist = d.equity_history || [];
+  if (hist.length) {
+    areaS.setData(hist.map(h => ({ time: h.date, value: h.total })));
+    chart.timeScale().fitContent();
+  } else $("eqmsg").style.display = "block";
+
+  const host = $("holdings"); host.className = ""; host.innerHTML = "";
+  let any = false;
+  for (const [venue, v] of Object.entries(d.venues || {})) {
+    const head = document.createElement("div");
+    head.innerHTML = `<div class="venue-note"><b style="color:var(--text)">${esc(venue)}</b> — ` +
+      (v.available ? `equity ${money(v.equity)}, cash ${money(v.cash)}` : `unavailable: ${esc(v.note || "no credentials")}`) + `</div>`;
+    host.appendChild(head);
+    if (v.available && (v.positions || []).length) {
+      any = true;
+      const tbl = document.createElement("table");
+      tbl.innerHTML = `<tr><th>ticker</th><th>qty</th><th>avg</th><th>now</th><th>value</th><th>P/L</th></tr>` +
+        v.positions.map(p => `<tr><td><b>${esc(p.ticker)}</b></td><td>${p.qty}</td>
+          <td>${Number(p.avg_entry).toFixed(2)}</td><td>${Number(p.current).toFixed(2)}</td>
+          <td>${money(p.market_value)}</td><td>${pl(p.unrealized_pl, p.unrealized_pl_pct)}</td></tr>`).join("");
+      host.appendChild(tbl);
+    }
+  }
+  if (!any) host.insertAdjacentHTML("beforeend", `<div class="empty">no open positions</div>`);
+
+  const ch = $("closed");
+  const trades = (d.closed_trades || []).slice().reverse();
+  if (!trades.length) { ch.className = "empty"; ch.textContent = "no completed trades yet"; }
+  else {
+    ch.className = "";
+    ch.innerHTML = `<table><tr><th>ticker</th><th>venue</th><th>qty</th><th>entry→exit</th><th>closed</th><th>P/L</th></tr>` +
+      trades.map(c => `<tr title="${esc(c.note || "")}">
+        <td><b>${esc(c.ticker)}</b>${c.thesis ? ` <span class="chip">thesis</span>` : ""}</td>
+        <td>${esc(c.broker)}</td><td>${c.qty}</td>
+        <td>${Number(c.entry_price).toFixed(2)} → ${Number(c.exit_price).toFixed(2)}</td>
+        <td>${esc(c.closed || "")}</td><td>${pl(c.realized_pl, c.realized_pl_pct)}</td></tr>`).join("") +
+      "</table>";
+  }
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/ledger");
+    const d = await r.json();
+    if (d.error) {
+      $("updated").textContent = "no ledger yet";
+      $("holdings").textContent = $("closed").textContent =
+        "No ledger yet — run the portfolio-tracker agent (it runs daily automatically, " +
+        "or ask Jarvis: “update my portfolio”).";
+      return;
+    }
+    render(d);
+  } catch (e) { $("updated").textContent = "dashboard offline"; }
+}
+
+/* ---------------- broker accounts ---------------- */
+async function pollAccounts() {
+  try {
+    const d = await (await fetch("/api/accounts")).json();
+    const host = $("accounts"); host.className = ""; host.innerHTML = "";
+    for (const [name, a] of Object.entries(d)) {
+      const net = (a.deposits || []).reduce((s, x) => s + x.amount, 0);
+      const row = document.createElement("div");
+      row.style.cssText = "border-top:1px solid var(--line);padding:10px 0";
+      row.innerHTML = `<div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap">
+          <b style="font-size:15px">${esc(name)}</b>
+          <span>cash <b>${money(a.cash)}</b></span>
+          <span class="chip">fees paid $${(a.fees_paid || 0).toFixed(2)}</span>
+          <span class="chip" title="${esc(a.fee_model?.note || "")}">${esc(a.fee_model?.note || "no fees")}</span>
+          <span class="chip">${net >= 0 ? "+" : ""}$${net.toLocaleString()} net top-ups</span></div>
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+          <input type="number" min="1" step="1000" placeholder="amount $"
+            style="width:110px;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 8px">
+          <button class="dep" style="border:1px solid var(--green);color:var(--green);background:none;border-radius:8px;padding:6px 14px;cursor:pointer">＋ top up</button>
+          <button class="wd" style="border:1px solid var(--line);color:var(--muted);background:none;border-radius:8px;padding:6px 14px;cursor:pointer">withdraw</button>
+        </div>`;
+      const amt = row.querySelector("input");
+      const act = async (action) => {
+        const v = parseFloat(amt.value);
+        if (!v || v <= 0) return alert("enter an amount");
+        const r = await (await fetch("/api/account-action", { method:"POST",
+          headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ broker: name, action, amount: v }) })).json();
+        if (!r.ok) alert(r.error); else { amt.value = ""; pollAccounts(); }
+      };
+      row.querySelector(".dep").onclick = () => act("deposit");
+      row.querySelector(".wd").onclick = () => act("withdraw");
+      host.appendChild(row);
+    }
+  } catch {}
+}
+
+/* ---------------- price alerts ---------------- */
+const TYPE_LABEL = { below_price: "sell alert if price ≤", above_price: "target alert if price ≥",
+                     drop_pct_from_entry: "sell alert if down % from entry ≥" };
+async function pollAlerts() {
+  try {
+    const d = await (await fetch("/api/alerts")).json();
+    const host = $("alerts"); host.className = ""; host.innerHTML = "";
+    host.insertAdjacentHTML("beforeend",
+      `<div class="venue-note">Checked every ${d.config.check_interval_min} min. Open positions automatically
+       get a "down ${d.config.default_stop_pct}% from entry" trigger. A triggered alert wakes Jarvis to
+       evaluate — a sell recommendation then appears in your approvals. Nothing sells without you.</div>`);
+    for (const r of d.rules || []) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:7px 0;font-size:13px";
+      row.innerHTML = `<b>${esc(r.ticker)}</b><span>${esc(TYPE_LABEL[r.type] || r.type)} <b>${r.value}</b></span>
+        <span class="chip">${r.enabled ? "armed" : "off"}</span>
+        <span style="margin-left:auto"></span>
+        <button class="tg" style="border:1px solid var(--line);color:var(--muted);background:none;border-radius:8px;padding:3px 10px;cursor:pointer">${r.enabled ? "disarm" : "arm"}</button>
+        <button class="del" style="border:1px solid var(--red);color:var(--red);background:none;border-radius:8px;padding:3px 10px;cursor:pointer">✕</button>`;
+      row.querySelector(".tg").onclick = async () => {
+        await fetch("/api/alerts-action", { method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ action: "toggle", id: r.id }) }); pollAlerts();
+      };
+      row.querySelector(".del").onclick = async () => {
+        await fetch("/api/alerts-action", { method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ action: "delete", id: r.id }) }); pollAlerts();
+      };
+      host.appendChild(row);
+    }
+    const form = document.createElement("div");
+    form.style.cssText = "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center";
+    form.innerHTML = `<input class="tk" placeholder="TICKER" style="width:90px;text-transform:uppercase;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 8px">
+      <select class="ty" style="background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 8px">
+        <option value="below_price">price falls below $</option>
+        <option value="drop_pct_from_entry">falls % from entry</option>
+        <option value="above_price">price rises above $</option></select>
+      <input class="vl" type="number" step="0.01" placeholder="value" style="width:90px;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 8px">
+      <button style="border:1px solid var(--cyan);color:var(--cyan);background:none;border-radius:8px;padding:6px 14px;cursor:pointer">＋ add alert</button>`;
+    form.querySelector("button").onclick = async () => {
+      const r = await (await fetch("/api/alerts-action", { method:"POST",
+        headers:{ "Content-Type":"application/json" },
+        body: JSON.stringify({ action: "add", ticker: form.querySelector(".tk").value,
+          type: form.querySelector(".ty").value, value: form.querySelector(".vl").value }) })).json();
+      if (!r.ok) alert(r.error); else pollAlerts();
+    };
+    host.appendChild(form);
+    const trig = (d.triggered || []).slice(-8).reverse();
+    if (trig.length) {
+      host.insertAdjacentHTML("beforeend",
+        `<div class="venue-note" style="margin-top:10px"><b style="color:var(--amber)">recently triggered:</b> ` +
+        trig.map(x => `${esc(x.ticker)} @ ${x.price} (${esc(x.why)}, ${esc(x.ts.slice(0,16))})`).join(" · ") + `</div>`);
+    }
+  } catch {}
+}
+
+mkChart(); poll(); pollAccounts(); pollAlerts();
+setInterval(poll, 30000); setInterval(pollAccounts, 60000); setInterval(pollAlerts, 60000);
+</script>
+</body>
+</html>

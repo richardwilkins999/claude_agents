@@ -1,18 +1,40 @@
 # claude_agents
 
-Backup of Richard's Claude Code agent automation setup.
+Richard's personal agent system: a Jarvis orchestrator that runs a multi-agent
+paper-trading desk (analyst pipeline → bull/bear debate → arbitrated verdict →
+human approval → paper execution → portfolio tracking), plus a suite of local
+dashboards. All trading is paper/simulation only; nothing executes without
+Richard's explicit approval.
 
-## Contents
+## Layout
+- `agents/` — Claude Code subagent definitions (install to `~/.claude/agents/`).
+  Trading desk: trading-researcher (screener), fundamental/technical/news
+  analysts, bull/bear researchers (debate), trading-executor (paper venues),
+  portfolio-tracker (book of record). Plus job-hunter, media-librarian,
+  resume-writer.
+- `agent-dashboard/` — install to `~/agent-dashboard/`:
+  - `jarvis.py` — orchestrator/arbitrator; persistent Claude Agent SDK session
+    on http://127.0.0.1:7788 (chat UI, CLI, Telegram share one conversation).
+  - `server.py` — dashboards + APIs on http://127.0.0.1:7787: Mission Control
+    (`/`), Agent Control (`/control`), World Markets (`/markets`), Trading Desk
+    (`/trading`), Portfolio (`/portfolio`), per-agent drill-down (`/agent/<name>`).
+    Also market data, accounts book, price-alert watcher, approval gate.
+  - `*.html` — the dashboard pages.
+  - `*.env.example` — credential templates (copy to real `.env`, never commit).
+- `mcp/saxo_mcp.py` — custom Saxo OpenAPI MCP server (SIM/paper only). Alpaca
+  and moomoo MCP servers are installed from PyPI into `~/claude-sdk/.venv`.
+- `systemd/` — user services + timers (install to `~/.config/systemd/user/`).
 
-- `agents/` — five custom agent definitions (install to `~/.claude/agents/`):
-  - **job-hunter** — searches job boards in Chrome and drafts applications; always pauses for approval before submitting (needs an interactive session with the Claude in Chrome extension).
-  - **media-librarian** — organizes `~/Music` and `~/Pictures`; never deletes, quarantines to `~/Media-Quarantine`.
-  - **trading-researcher** — read-only market research; writes theses to `~/Documents/trading/theses/`.
-  - **trading-executor** — places trades on the Alpaca **paper** account only (env vars `ALPACA_PAPER_KEY` / `ALPACA_PAPER_SECRET`, max 5% per position, bracket orders).
-  - **resume-writer** — tailors resumes from the company template at `~/Documents/resume/`.
-- `agent-dashboard/` — local monitoring/control dashboard (install to `~/agent-dashboard/`). Python 3.14 stdlib only, no Node. Serves http://127.0.0.1:7787 with per-agent status, live SSE activity feed, and headless task dispatch via `claude -p`.
-- `systemd/agent-dashboard.service` — user service (install to `~/.config/systemd/user/`, then `systemctl --user enable --now agent-dashboard`).
+## Not committed (see .gitignore)
+Real credentials (`brokers.env`, `alpaca.env`, `telegram.env`), personal data
+(theses, trade log, profile, resumes), and agent-generated runtime state
+(ledger/accounts/alerts/models JSON). These live only on the machine.
 
-## Not in this repo (by design)
-
-Personal data stays local: job-search profile, application logs, trade logs and theses, run history, and resume files. See `.gitignore`.
+## Restore
+1. `cp agents/*.md ~/.claude/agents/`
+2. `cp -r agent-dashboard ~/ && mkdir -p ~/mcp && cp mcp/*.py ~/mcp/`
+3. `cp systemd/* ~/.config/systemd/user/ && systemctl --user daemon-reload`
+4. Recreate the venv at `~/claude-sdk/.venv` with `claude-agent-sdk`,
+   `alpaca-mcp-server`, `moomoo-api-mcp`.
+5. Copy `*.env.example` to real `.env` files and fill in credentials.
+6. `systemctl --user enable --now agent-dashboard agent-jarvis`

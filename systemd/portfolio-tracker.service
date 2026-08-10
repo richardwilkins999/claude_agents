@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily portfolio ledger reconcile (dispatches portfolio-tracker agent)
+After=agent-dashboard.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/curl -s -X POST http://127.0.0.1:7787/api/run \
+  -H "Content-Type: application/json" \
+  -d '{"agent": "portfolio-tracker", "task": "Daily reconcile: update the ledger and portfolio report from the trade log and every reachable broker account."}'

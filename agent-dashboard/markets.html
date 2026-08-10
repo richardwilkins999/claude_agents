@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World Markets</title>
+<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root {
+    --bg:#06090f; --panel:#0b1220; --panel2:#0a1526; --line:#16233b;
+    --cyan:#35d6ff; --cyan-dim:#1a7c99; --text:#d7e6f2; --muted:#5d7590;
+    --green:#26a69a; --red:#ef5350; --amber:#f5b944;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:radial-gradient(1200px 600px at 50% -200px,#0d1a2e 0%,var(--bg) 60%);
+    color:var(--text); font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+    padding:16px; max-width:1500px; margin:0 auto; }
+  a { color:var(--cyan); text-decoration:none; }
+  header { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:12px; }
+  h1 { font-size:18px; letter-spacing:.2em; color:var(--cyan); font-weight:600; }
+  .nav { display:flex; gap:13px; font-size:13px; margin-left:auto; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  select, input[type=text] { background:var(--panel2); border:1px solid var(--line); color:var(--text);
+    border-radius:9px; padding:8px 12px; font:inherit; outline:none; }
+  input[type=text]:focus, select:focus { border-color:var(--cyan-dim); }
+  .grid { display:grid; grid-template-columns:minmax(320px,2fr) minmax(0,3fr); gap:14px; }
+  @media (max-width:1050px){ .grid { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .panel h2 { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--muted); font-weight:500; font-size:11px; padding:4px; position:sticky; top:0; background:var(--panel); }
+  td { padding:6px 4px; border-top:1px solid var(--line); }
+  tr.row { cursor:pointer; }
+  tr.row:hover td { background:var(--panel2); }
+  tr.sel td { background:#0f2338; }
+  .up { color:var(--green); } .down { color:var(--red); }
+  #listwrap { max-height:640px; overflow-y:auto; }
+  canvas.spark { width:70px; height:22px; }
+  #searchout { margin-top:6px; font-size:13px; }
+  #searchout .hit { padding:5px 6px; cursor:pointer; border-radius:6px; }
+  #searchout .hit:hover { background:var(--panel2); }
+  #searchout .hit .ex { color:var(--muted); font-size:11.5px; }
+
+  #quote { display:flex; gap:16px; flex-wrap:wrap; align-items:baseline; margin-bottom:8px; min-height:24px; }
+  #quote .px { font-size:22px; font-weight:600; }
+  #quote .kv { font-size:12px; color:var(--muted); } #quote .kv b { color:var(--text); }
+  .chg.up { color:var(--green); } .chg.down { color:var(--red); }
+  .controls { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .controls button { background:var(--panel2); border:1px solid var(--line); color:var(--muted);
+    border-radius:8px; padding:6px 10px; cursor:pointer; font-size:12px; }
+  .controls button.on { color:var(--cyan); border-color:var(--cyan-dim); }
+  #chart { height:360px; } #rsi { height:100px; margin-top:4px; }
+  #chartmsg { color:var(--muted); font-size:13px; padding:16px 0; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .actions button { border-radius:9px; padding:8px 14px; cursor:pointer; font-weight:600; font-size:12.5px;
+    background:var(--panel2); border:1px solid var(--line); color:var(--text); }
+  .actions button.primary { border-color:var(--cyan); color:var(--cyan); background:#0d2436; }
+  .actions button:disabled { opacity:.45; cursor:default; }
+  .rep { border-top:1px solid var(--line); padding:8px 0; }
+  .rep .rh { display:flex; gap:10px; align-items:baseline; cursor:pointer; }
+  .rep .rh b { color:var(--cyan); }
+  .rep pre { white-space:pre-wrap; font-size:12.5px; font-family:inherit; display:none; max-height:360px; overflow-y:auto; margin-top:6px; }
+  .rep.open pre { display:block; }
+  .sig { font-size:11px; font-weight:700; }
+  .sig.bullish { color:var(--green); } .sig.bearish { color:var(--red); } .sig.neutral { color:var(--amber); }
+  .when { color:var(--muted); font-size:11px; margin-left:auto; }
+  .empty { color:var(--muted); font-size:13px; }
+  .note { color:var(--muted); font-size:12px; margin-top:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>WORLD MARKETS</h1>
+  <div class="nav">
+    <a href="/">🌐 Mission Control</a>
+    <a href="/trading">📈 Trading Desk</a>
+    <a href="/portfolio">📒 Portfolio</a>
+    <a href="/control">🕹️ Agents</a>
+  </div>
+</header>
+
+<div class="bar">
+  <label style="color:var(--muted);font-size:12.5px">Exchange</label>
+  <select id="exch"></select>
+  <input type="text" id="q" placeholder="🔍 search any listed company worldwide…" style="flex:1;min-width:220px">
+</div>
+<div id="searchout"></div>
+
+<div class="grid">
+  <div class="panel">
+    <h2 id="listtitle">Listings</h2>
+    <div id="listwrap"><table id="list"></table></div>
+    <div class="note">Curated liquid names per exchange — use search for anything else. Prices via Yahoo Finance, ~1 min delay.</div>
+  </div>
+
+  <div class="panel">
+    <h2>Chart &amp; analysis — <span id="selname" style="color:var(--cyan)">select a share</span></h2>
+    <div id="quote"></div>
+    <div class="controls" id="ranges"></div>
+    <div class="controls">
+      <button data-ind="sma20" class="on">SMA20</button>
+      <button data-ind="sma50" class="on">SMA50</button>
+      <button data-ind="sma200">SMA200</button>
+      <button data-ind="rsi" class="on">RSI</button>
+      <button data-ind="vol" class="on">Volume</button>
+    </div>
+    <div id="chartmsg">Pick a share from the list (or search) to load its chart.</div>
+    <div id="chart"></div>
+    <div id="rsi"></div>
+    <div class="actions">
+      <button class="primary" id="pipeline" disabled>🚀 Send to Jarvis — full pipeline</button>
+      <button id="run-tech" disabled>Run technical analysis</button>
+      <button id="run-fund" disabled>Run fundamental analysis</button>
+      <button id="run-news" disabled>Run news &amp; sentiment</button>
+    </div>
+    <div id="actmsg" class="note"></div>
+    <h2 style="margin-top:10px">Existing analysis</h2>
+    <div id="analysis" class="empty">nothing yet for this share</div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => { const d = document.createElement("span"); d.textContent = s ?? ""; return d.innerHTML; };
+const ago = (t) => { const m = (Date.now()/1000 - t)/60;
+  return m < 1 ? "now" : m < 60 ? Math.floor(m)+"m ago" : m < 1440 ? Math.floor(m/60)+"h ago" : Math.floor(m/1440)+"d ago"; };
+
+let curExch = "SGX", curSymbol = "", curName = "";
+const listRows = {};   // symbol -> {tr, name}
+
+/* ------------------------- exchange list ------------------------- */
+async function loadExchanges() {
+  const d = await (await fetch("/api/exchanges")).json();
+  $("exch").innerHTML = d.exchanges.map(e =>
+    `<option value="${e.code}" ${e.code === curExch ? "selected" : ""}>${esc(e.name)}</option>`).join("");
+  $("exch").onchange = () => { curExch = $("exch").value; loadListings(); };
+}
+
+function sparkline(canvas, closes, up) {
+  const c = canvas.getContext("2d"), w = canvas.width = 70, h = canvas.height = 22;
+  if (!closes || closes.length < 2) return;
+  const min = Math.min(...closes), max = Math.max(...closes), r = max - min || 1;
+  c.strokeStyle = up ? "#26a69a" : "#ef5350"; c.lineWidth = 1.2; c.beginPath();
+  closes.forEach((v, i) => {
+    const x = i / (closes.length - 1) * w, y = h - 2 - (v - min) / r * (h - 4);
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  });
+  c.stroke();
+}
+
+async function loadListings() {
+  const d = await (await fetch("/api/exchange?code=" + curExch)).json();
+  $("listtitle").textContent = d.name + " — top listings (" + d.cur + ")";
+  const tbl = $("list");
+  tbl.innerHTML = `<tr><th>company</th><th>symbol</th><th style="text-align:right">price</th>
+    <th style="text-align:right">day</th><th></th></tr>`;
+  Object.keys(listRows).forEach(k => delete listRows[k]);
+  for (const s of d.symbols) {
+    const tr = document.createElement("tr"); tr.className = "row";
+    tr.innerHTML = `<td>${esc(s.name)}</td><td style="color:var(--muted)">${esc(s.symbol)}</td>
+      <td style="text-align:right">…</td><td style="text-align:right">…</td>
+      <td><canvas class="spark"></canvas></td>`;
+    tr.onclick = () => select(s.symbol, s.name);
+    listRows[s.symbol] = { tr, name: s.name };
+    tbl.appendChild(tr);
+  }
+  refreshSpark();
+}
+
+async function refreshSpark() {
+  const syms = Object.keys(listRows);
+  if (!syms.length) return;
+  try {
+    const d = await (await fetch("/api/spark?symbols=" + encodeURIComponent(syms.join(",")))).json();
+    for (const [sym, r] of Object.entries(d)) {
+      const row = listRows[sym]; if (!row || r.price == null) continue;
+      const chg = r.prev ? (r.price - r.prev) / r.prev * 100 : 0;
+      const tds = row.tr.querySelectorAll("td");
+      tds[2].textContent = r.price.toLocaleString(undefined, { maximumFractionDigits: 2 });
+      tds[3].innerHTML = `<span class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "▲" : "▼"} ${Math.abs(chg).toFixed(2)}%</span>`;
+      sparkline(row.tr.querySelector("canvas"), r.closes, chg >= 0);
+    }
+  } catch {}
+}
+
+/* --------------------------- search --------------------------- */
+let searchTimer;
+$("q").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  const q = $("q").value.trim();
+  if (q.length < 2) { $("searchout").innerHTML = ""; return; }
+  searchTimer = setTimeout(async () => {
+    try {
+      const d = await (await fetch("/api/search?q=" + encodeURIComponent(q))).json();
+      $("searchout").innerHTML = (d.results || []).map(r =>
+        `<span class="hit" data-s="${esc(r.symbol)}" data-n="${esc(r.name || r.symbol)}">
+           <b>${esc(r.symbol)}</b> ${esc(r.name || "")} <span class="ex">${esc(r.exchange || "")}</span></span>`).join(" ");
+      $("searchout").querySelectorAll(".hit").forEach(h =>
+        h.onclick = () => { select(h.dataset.s, h.dataset.n); $("searchout").innerHTML = ""; $("q").value = ""; });
+    } catch {}
+  }, 350);
+});
+
+/* --------------------------- chart --------------------------- */
+const RANGES = [["5d","15m"],["1mo","1d"],["6mo","1d"],["1y","1d"],["5y","1wk"]];
+let curRange = "6mo", curInterval = "1d";
+let chart, candleS, volS, smaS = {}, rsiChart, rsiS, syncing = false;
+const IND = { sma20: true, sma50: true, sma200: false, rsi: true, vol: true };
+let lastRows = [];
+
+function mkCharts() {
+  const opts = () => ({
+    layout: { background: { color: "transparent" }, textColor: "#5d7590", fontSize: 11 },
+    grid: { vertLines: { color: "#101b2e" }, horzLines: { color: "#101b2e" } },
+    rightPriceScale: { borderColor: "#16233b" },
+    timeScale: { borderColor: "#16233b", timeVisible: true, secondsVisible: false },
+    crosshair: { mode: 0 },
+  });
+  chart = LightweightCharts.createChart($("chart"), opts());
+  candleS = chart.addCandlestickSeries({ upColor:"#26a69a", downColor:"#ef5350",
+    wickUpColor:"#26a69a", wickDownColor:"#ef5350", borderVisible:false });
+  volS = chart.addHistogramSeries({ priceScaleId:"", priceFormat:{ type:"volume" } });
+  chart.priceScale("").applyOptions({ scaleMargins:{ top:0.82, bottom:0 } });
+  smaS.sma20 = chart.addLineSeries({ color:"#35d6ff", lineWidth:1, priceLineVisible:false, lastValueVisible:false });
+  smaS.sma50 = chart.addLineSeries({ color:"#f5b944", lineWidth:1, priceLineVisible:false, lastValueVisible:false });
+  smaS.sma200 = chart.addLineSeries({ color:"#b48cff", lineWidth:1, priceLineVisible:false, lastValueVisible:false });
+  rsiChart = LightweightCharts.createChart($("rsi"), opts());
+  rsiS = rsiChart.addLineSeries({ color:"#b48cff", lineWidth:1.5, priceLineVisible:false });
+  rsiS.createPriceLine({ price:70, color:"#553", lineStyle:2, lineWidth:1 });
+  rsiS.createPriceLine({ price:30, color:"#355", lineStyle:2, lineWidth:1 });
+  const sync = (src, dst) => src.timeScale().subscribeVisibleLogicalRangeChange(r => {
+    if (syncing || !r) return; syncing = true; dst.timeScale().setVisibleLogicalRange(r); syncing = false; });
+  sync(chart, rsiChart); sync(rsiChart, chart);
+  new ResizeObserver(() => { chart.resize($("chart").clientWidth, 360); rsiChart.resize($("rsi").clientWidth, 100); }).observe($("chart"));
+}
+
+const sma = (cl, n) => cl.map((_, i) => i < n-1 ? null : cl.slice(i-n+1, i+1).reduce((a,b)=>a+b,0)/n);
+function rsiCalc(cl, n=14) {
+  const out = Array(cl.length).fill(null); let g=0, l=0;
+  for (let i=1; i<cl.length; i++) {
+    const d = cl[i]-cl[i-1], up = Math.max(d,0), dn = Math.max(-d,0);
+    if (i <= n) { g += up/n; l += dn/n; if (i===n) out[i] = 100-100/(1+g/(l||1e-9)); }
+    else { g = (g*(n-1)+up)/n; l = (l*(n-1)+dn)/n; out[i] = 100-100/(1+g/(l||1e-9)); }
+  }
+  return out;
+}
+
+function applyIndicators() {
+  const rows = lastRows;
+  const closes = rows.map(r => r.close);
+  const line = (vals) => rows.map((r,i) => vals[i]==null ? null : { time:r.time, value:vals[i] }).filter(Boolean);
+  for (const k of ["sma20","sma50","sma200"])
+    smaS[k].setData(IND[k] && rows.length ? line(sma(closes, +k.slice(3))) : []);
+  rsiS.setData(IND.rsi && rows.length ? line(rsiCalc(closes)) : []);
+  $("rsi").style.display = IND.rsi ? "" : "none";
+  volS.setData(IND.vol ? rows.map(r => ({ time:r.time, value:r.vol,
+    color: r.close >= r.open ? "rgba(38,166,154,.35)" : "rgba(239,83,80,.35)" })) : []);
+}
+
+document.querySelectorAll("[data-ind]").forEach(b => b.onclick = () => {
+  IND[b.dataset.ind] = !IND[b.dataset.ind];
+  b.classList.toggle("on", IND[b.dataset.ind]);
+  applyIndicators();
+});
+
+RANGES.forEach(([r, iv]) => {
+  const b = document.createElement("button");
+  b.textContent = r; b.className = r === curRange ? "on" : "";
+  b.onclick = () => { curRange = r; curInterval = iv;
+    $("ranges").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    if (curSymbol) loadChart(); };
+  $("ranges").appendChild(b);
+});
+
+async function loadChart() {
+  $("chartmsg").textContent = "loading " + curSymbol + "…";
+  try {
+    const d = await (await fetch(`/api/chart?symbol=${encodeURIComponent(curSymbol)}&range=${curRange}&interval=${curInterval}`)).json();
+    if (d.error) { $("chartmsg").textContent = d.error; return; }
+    $("chartmsg").textContent = "";
+    lastRows = [];
+    for (let i = 0; i < d.t.length; i++)
+      if (d.o[i] != null && d.c[i] != null)
+        lastRows.push({ time:d.t[i], open:d.o[i], high:d.h[i], low:d.l[i], close:d.c[i], vol:d.v[i] || 0 });
+    candleS.setData(lastRows);
+    applyIndicators();
+    chart.timeScale().fitContent();
+    const m = d.meta, px = m.regularMarketPrice, prev = m.previousClose ?? m.chartPreviousClose;
+    const chg = prev ? px - prev : 0, pct = prev ? chg/prev*100 : 0;
+    $("quote").innerHTML = `<span class="px">${px?.toLocaleString(undefined,{maximumFractionDigits:2}) ?? "?"} ${esc(m.currency || "")}</span>
+      <span class="chg ${chg>=0?"up":"down"}">${chg>=0?"▲":"▼"} ${Math.abs(pct).toFixed(2)}%</span>
+      <span class="kv">52w <b>${m.fiftyTwoWeekLow?.toFixed(2)} – ${m.fiftyTwoWeekHigh?.toFixed(2)}</b></span>
+      <span class="kv">vol <b>${m.regularMarketVolume ? (m.regularMarketVolume/1e6).toFixed(1)+"M" : "?"}</b></span>
+      <span class="kv">${esc(m.exchangeName || "")}</span>`;
+  } catch (e) { $("chartmsg").textContent = "chart unavailable: " + e.message; }
+}
+
+/* ------------------------ selection & actions ------------------------ */
+async function select(symbol, name) {
+  curSymbol = symbol; curName = name || symbol;
+  $("selname").textContent = `${curName} (${symbol})`;
+  Object.entries(listRows).forEach(([s, r]) => r.tr.classList.toggle("sel", s === symbol));
+  ["pipeline","run-tech","run-fund","run-news"].forEach(id => $(id).disabled = false);
+  $("actmsg").textContent = "";
+  loadChart(); loadAnalysis();
+}
+
+async function loadAnalysis() {
+  try {
+    const d = await (await fetch("/api/analysis?ticker=" + encodeURIComponent(curSymbol))).json();
+    const host = $("analysis");
+    if (!d.reports?.length) { host.className = "empty"; host.textContent = "nothing yet for this share"; return; }
+    host.className = ""; host.innerHTML = "";
+    for (const r of d.reports) {
+      const div = document.createElement("div"); div.className = "rep";
+      div.innerHTML = `<div class="rh"><b>${esc(r.file)}</b>
+        <span class="sig ${esc(r.meta.signal || "")}">${esc(r.meta.signal || "")}</span>
+        <span class="when">${ago(r.mtime)}</span></div>
+        <div class="empty" style="font-size:12px">${esc(r.meta.summary || "")}</div><pre>${esc(r.body)}</pre>`;
+      div.querySelector(".rh").onclick = () => div.classList.toggle("open");
+      host.appendChild(div);
+    }
+  } catch {}
+}
+
+$("pipeline").onclick = async () => {
+  if (!confirm(`Send ${curName} (${curSymbol}) to Jarvis for the full pipeline? (analysis only — nothing trades without your approval)`)) return;
+  const r = await (await fetch("/api/pipeline", { method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ symbol: curSymbol, name: curName }) })).json();
+  $("actmsg").textContent = r.ok
+    ? "🚀 Dispatched — watch Jarvis on Mission Control; the verdict lands in your approvals."
+    : (r.error || "failed");
+};
+
+const RUN_AGENTS = { "run-tech": ["technical-analyst", "technical analysis"],
+                     "run-fund": ["fundamental-analyst", "fundamental analysis"],
+                     "run-news": ["news-analyst", "news & sentiment analysis"] };
+for (const [id, [agent, label]] of Object.entries(RUN_AGENTS)) {
+  $(id).onclick = async () => {
+    const r = await (await fetch("/api/run", { method:"POST",
+      headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({ agent, task:
+        `Analyze ${curSymbol} (${curName}). Use the Yahoo symbol ${curSymbol} for data and write your report to ~/Documents/trading/analysis/${curSymbol}/ as usual.` }) })).json();
+    $("actmsg").textContent = r.ok
+      ? `Running ${label} on ${curSymbol} — the report appears below when done (see /agent/${agent} for live progress).`
+      : (r.message || r.error);
+    if (r.ok) setTimeout(loadAnalysis, 60000);
+  };
+}
+
+/* ------------------------------ boot ------------------------------ */
+mkCharts(); loadExchanges().then(loadListings);
+setInterval(refreshSpark, 60000);
+setInterval(() => { if (curSymbol) loadAnalysis(); }, 45000);
+</script>
+</body>
+</html>

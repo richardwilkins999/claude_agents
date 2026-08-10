@@ -1,0 +1,10 @@
+[Unit]
+Description=Scheduled autonomous trading analysis (Jarvis pipeline run)
+After=agent-jarvis.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=4000
+ExecStart=/usr/bin/curl -s --max-time 3900 -X POST http://127.0.0.1:7788/ask \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Scheduled autonomous analysis run - Richard is NOT in this chat, so never wait for a reply. 1) REVIEW THE BOOK FIRST: read the ledger and any open positions; check each against its thesis (stop, target, invalidation, news since entry - use technical-analyst/news-analyst where useful). If an exit is warranted, write a SELL thesis with approved: pending. 2) Have trading-researcher screen the market and shortlist 2-3 fresh candidates (skip tickers already analyzed in the last 5 days - check ~/Documents/trading/analysis/). 3) Run the full pipeline on the top 1-2: the three analysts in parallel, then bull-researcher, then bear-researcher. 4) Arbitrate and write a verdict thesis for each with approved: pending - remember only YOU write thesis files, and they always start pending. Do NOT execute anything and do NOT wait for approval here - Richard reviews, sizes, and approves from the dashboard. 5) Update the watchlist and finish with a short summary of verdicts and what awaits his approval."}'

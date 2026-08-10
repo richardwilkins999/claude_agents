@@ -3,6 +3,8 @@ Description=Claude agent dashboard (http://127.0.0.1:7787)
 After=network.target
 
 [Service]
+EnvironmentFile=-%h/agent-dashboard/alpaca.env
+EnvironmentFile=-%h/agent-dashboard/brokers.env
 ExecStart=/usr/bin/python3 /home/richard/agent-dashboard/server.py
 WorkingDirectory=/home/richard/agent-dashboard
 Restart=on-failure

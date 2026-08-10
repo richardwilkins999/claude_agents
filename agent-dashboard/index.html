@@ -84,13 +84,12 @@
 <header>
   <h1>🕹️ Agent Control</h1>
   <span id="conn" class="dead">connecting…</span>
+  <a href="/" style="margin-left:auto;color:#35d6ff;text-decoration:none;font-size:14px">🌐 Mission Control</a>
+  <a href="/markets" style="color:#35d6ff;text-decoration:none;font-size:14px">🌍 Markets</a>
+  <a href="/trading" style="color:#35d6ff;text-decoration:none;font-size:14px">📈 Trading Desk</a>
+  <a href="/portfolio" style="color:#35d6ff;text-decoration:none;font-size:14px">📒 Portfolio</a>
+  <a href="http://127.0.0.1:7788/" style="color:#35d6ff;text-decoration:none;font-size:14px">🤖 Jarvis →</a>
 </header>
-<p class="note">
-  Dispatching a task launches a headless Claude Code run of that agent on this machine.
-  Note: the <b>job-hunter</b>'s browser automation (form filling in Chrome) needs an interactive
-  session with the Chrome extension — from here it can search and shortlist, but run applications
-  in a normal <code>claude</code> session.
-</p>
 <div id="grid" class="grid"></div>
 
 <script>

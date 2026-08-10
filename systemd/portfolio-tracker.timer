@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the portfolio-tracker agent daily after US market close
+
+[Timer]
+OnCalendar=*-*-* 09:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

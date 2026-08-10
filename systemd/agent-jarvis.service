@@ -1,0 +1,15 @@
+[Unit]
+Description=Jarvis agent orchestrator (http://127.0.0.1:7788)
+After=network.target
+
+[Service]
+EnvironmentFile=-%h/agent-dashboard/alpaca.env
+EnvironmentFile=-%h/agent-dashboard/brokers.env
+Environment=PATH=/home/richard/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/richard/claude-sdk/.venv/bin/python /home/richard/agent-dashboard/jarvis.py
+WorkingDirectory=/home/richard/agent-dashboard
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

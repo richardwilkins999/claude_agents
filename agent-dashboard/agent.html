@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent</title>
+<style>
+  :root {
+    --bg:#06090f; --panel:#0b1220; --panel2:#0a1526; --line:#16233b;
+    --cyan:#35d6ff; --text:#d7e6f2; --muted:#5d7590;
+    --green:#26a69a; --red:#ef5350; --amber:#f5b944;
+    --mono:ui-monospace,"Cascadia Mono",Menlo,monospace;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:radial-gradient(1200px 600px at 50% -200px,#0d1a2e 0%,var(--bg) 60%);
+    color:var(--text); font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+    padding:16px; max-width:1300px; margin:0 auto; }
+  a { color:var(--cyan); text-decoration:none; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+  header .emoji { font-size:28px; }
+  h1 { font-size:20px; font-weight:650; }
+  .status { font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase;
+    padding:3px 10px; border-radius:99px; border:1px solid var(--line); color:var(--muted); }
+  .status.running { color:var(--green); border-color:var(--green); animation:pulse 1.3s infinite; }
+  @keyframes pulse { 50% { opacity:.5; } }
+  header .nav { margin-left:auto; display:flex; gap:12px; font-size:13px; }
+  .desc { color:var(--muted); font-size:13px; margin-bottom:14px; max-width:75rem; }
+  .cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; }
+  @media (max-width:950px){ .cols { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  .panel h2 { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
+  .askrow { display:flex; gap:8px; }
+  .askrow input { flex:1; background:var(--panel2); border:1px solid var(--line); color:var(--text);
+    border-radius:10px; padding:10px 12px; font:inherit; outline:none; }
+  .askrow input:focus { border-color:var(--cyan); }
+  .askrow button { background:#103049; border:1px solid var(--cyan); color:var(--cyan);
+    border-radius:10px; padding:0 18px; cursor:pointer; font-weight:600; }
+  #answer { margin-top:10px; white-space:pre-wrap; font-size:13.5px; display:none;
+    border-left:2px solid var(--cyan); padding:6px 10px; }
+  #answer.err { border-color:var(--red); color:var(--red); }
+  .feed { font-family:var(--mono); font-size:11.5px; max-height:340px; overflow-y:auto;
+    display:flex; flex-direction:column; gap:3px; }
+  .feed .tool { color:var(--amber); } .feed .text { color:var(--text); }
+  .feed .done { color:var(--green); } .feed .error { color:var(--red); }
+  .feed .status-line, .feed .u { color:var(--muted); font-style:italic; }
+  .empty { color:var(--muted); font-size:13px; }
+  .rep { border-top:1px solid var(--line); padding:8px 0; }
+  .rep .rh { display:flex; gap:10px; align-items:baseline; cursor:pointer; }
+  .rep .rh b { color:var(--cyan); }
+  .rep pre { white-space:pre-wrap; font-size:12.5px; color:var(--text); font-family:inherit;
+    max-height:400px; overflow-y:auto; margin-top:6px; display:none; }
+  .rep.open pre { display:block; }
+  .sig { font-size:11px; font-weight:700; }
+  .sig.bullish { color:var(--green); } .sig.bearish { color:var(--red); } .sig.neutral { color:var(--amber); }
+  .when { color:var(--muted); font-size:11px; margin-left:auto; white-space:nowrap; }
+  .chip { font-size:10.5px; padding:1px 8px; border-radius:99px; border:1px solid var(--line); color:var(--muted); }
+  .chip.pending { color:var(--amber); border-color:var(--amber); }
+  .chip.yes { color:var(--green); border-color:var(--green); }
+  .chip.no { color:var(--red); border-color:var(--red); }
+  .appr { border-top:1px solid var(--line); padding:10px 0; }
+  .appr .row1 { display:flex; gap:10px; align-items:baseline; }
+  .appr .row1 b { color:var(--cyan); font-size:15px; }
+  .appr .summ { font-size:12.5px; color:var(--muted); margin:4px 0 8px; }
+  .appr .acts { display:flex; gap:8px; }
+  .appr button { border-radius:8px; padding:6px 16px; cursor:pointer; font-weight:600;
+    border:1px solid var(--line); background:var(--panel2); color:var(--text); }
+  .appr button.ok { border-color:var(--green); color:var(--green); }
+  .appr button.no { border-color:var(--red); color:var(--red); }
+  .appr button.view { color:var(--muted); }
+  .appr pre { white-space:pre-wrap; font-size:12px; margin-top:8px; display:none; max-height:300px; overflow-y:auto; }
+  .appr.open pre { display:block; }
+  pre.plain { white-space:pre-wrap; font-family:var(--mono); font-size:12px;
+    max-height:320px; overflow-y:auto; color:var(--text); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:5px 4px; border-top:1px solid var(--line); }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:8px; }
+  .tile { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
+  .tile .l { font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .tile .v { font-size:16px; font-weight:600; }
+  .up { color:var(--green); } .down { color:var(--red); }
+  .mrow { display:flex; gap:10px; align-items:center; padding:6px 0; border-top:1px solid var(--line); font-size:13px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#555; }
+  .dot.ok { background:var(--green); box-shadow:0 0 6px rgba(38,166,154,.7); }
+</style>
+</head>
+<body>
+<header>
+  <span class="emoji" id="h-emoji">🤖</span>
+  <h1 id="h-name">…</h1>
+  <span class="status" id="h-status">…</span>
+  <div class="nav">
+    <a href="/">🌐 Mission Control</a>
+    <a href="/control">🕹️ Agents</a>
+    <a href="/markets">🌍 Markets</a>
+    <a href="/trading">📈 Trading</a>
+    <a href="/portfolio">📒 Portfolio</a>
+  </div>
+</header>
+<p class="desc" id="h-desc"></p>
+
+<div class="cols">
+  <div id="col-left">
+    <div class="panel">
+      <h2 id="ask-title">Ask this agent</h2>
+      <div class="askrow">
+        <input id="ask" placeholder="What's your status? What are you working on?">
+        <button id="askbtn">Ask</button>
+      </div>
+      <div id="answer"></div>
+    </div>
+    <div class="panel">
+      <h2>Live activity</h2>
+      <div class="feed" id="feed"><div class="empty">no activity yet</div></div>
+    </div>
+  </div>
+  <div id="col-right"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => { const d = document.createElement("span"); d.textContent = s ?? ""; return d.innerHTML; };
+const ago = (t) => { const m = (Date.now()/1000 - t)/60;
+  return m < 1 ? "now" : m < 60 ? Math.floor(m)+"m ago" : m < 1440 ? Math.floor(m/60)+"h ago" : Math.floor(m/1440)+"d ago"; };
+const AGENT = decodeURIComponent(location.pathname.split("/agent/")[1] || "").replace(/\/$/, "");
+const IS_JARVIS = AGENT === "jarvis";
+document.title = AGENT;
+
+const CONFIG = {
+  "jarvis":            { emoji:"🤖", sections:["approvals","links"] },
+  "trading-researcher":{ emoji:"📈", sections:["files"] },
+  "fundamental-analyst":{ emoji:"📊", sections:["reports"] },
+  "technical-analyst": { emoji:"📉", sections:["reports"] },
+  "news-analyst":      { emoji:"📰", sections:["reports"] },
+  "bull-researcher":   { emoji:"🐂", sections:["reports"] },
+  "bear-researcher":   { emoji:"🐻", sections:["reports"] },
+  "trading-executor":  { emoji:"💹", sections:["approvals","brokers","files"] },
+  "portfolio-tracker": { emoji:"📒", sections:["ledger","files"] },
+  "media-librarian":   { emoji:"🎞️", sections:["files"] },
+};
+const cfg = CONFIG[AGENT] || { emoji:"🤖", sections:["files"] };
+$("h-emoji").textContent = cfg.emoji;
+$("h-name").textContent = AGENT;
+
+function panel(title) {
+  const p = document.createElement("div"); p.className = "panel";
+  p.innerHTML = `<h2>${esc(title)}</h2><div class="empty">loading…</div>`;
+  $("col-right").appendChild(p);
+  return p.lastElementChild;
+}
+
+/* ---------------- header + feed ---------------- */
+function feedLine(host, kind, text, cost) {
+  const div = document.createElement("div");
+  div.className = {tool:"tool", status:"status-line", text:"text", done:"done", error:"error", user:"u"}[kind] || "text";
+  const prefix = {tool:"⚙ ", status:"· ", done:"✔ ", error:"✖ ", user:"you ▸ "}[kind] || "";
+  div.textContent = prefix + (text || "").slice(0, 500) +
+    (kind === "done" && cost != null ? `  ($${cost.toFixed(2)})` : "");
+  host.appendChild(div);
+  while (host.children.length > 250) host.removeChild(host.firstChild);
+  host.scrollTop = host.scrollHeight;
+}
+
+let jseq = 0;
+async function pollHeader() {
+  if (IS_JARVIS) {
+    try {
+      const s = await (await fetch("http://127.0.0.1:7788/feed?since=" + jseq)).json();
+      $("h-status").textContent = s.busy ? "working" : "idle";
+      $("h-status").className = "status" + (s.busy ? " running" : "");
+      $("h-desc").textContent = "The orchestrator and arbitrator: plans work, delegates to the specialists, "
+        + "weighs the bull/bear debate, and brings every trading decision to you before anything executes.";
+      const feed = $("feed");
+      if (s.events.length && feed.querySelector(".empty")) feed.innerHTML = "";
+      for (const ev of s.events) { jseq = ev.seq; feedLine(feed, ev.kind, ev.text, ev.cost); }
+    } catch { $("h-status").textContent = "offline"; }
+    return;
+  }
+  try {
+    const d = await (await fetch("/api/agents")).json();
+    const a = d.agents.find(x => x.name === AGENT);
+    if (!a) return;
+    $("h-status").textContent = a.status;
+    $("h-status").className = "status" + (a.status === "running" ? " running" : "");
+    $("h-desc").textContent = a.description;
+    const feed = $("feed");
+    if (a.feed?.length && feed.dataset.count !== String(a.feed.length)) {
+      feed.innerHTML = "";
+      for (const ev of a.feed) feedLine(feed, ev.kind, ev.text, ev.cost);
+      feed.dataset.count = String(a.feed.length);
+    } else if (!a.feed?.length && a.lastRun && feed.querySelector(".empty")) {
+      feed.innerHTML = "";
+      feedLine(feed, a.lastRun.ok ? "done" : "error",
+        `last run (${ago(a.lastRun.finished)}): ` + (a.lastRun.result || ""), a.lastRun.cost);
+    }
+  } catch {}
+}
+
+/* ---------------- ask box ---------------- */
+$("askbtn").onclick = ask;
+$("ask").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+async function ask() {
+  const q = $("ask").value.trim() || "What's your current status? Summarize briefly.";
+  $("ask").value = "";
+  const ans = $("answer");
+  ans.style.display = "block"; ans.className = ""; ans.textContent = "thinking…";
+  if (IS_JARVIS) {
+    try {
+      const r = await fetch("http://127.0.0.1:7788/ask", { method:"POST",
+        headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ text: q }) });
+      const reader = r.body.getReader(); const dec = new TextDecoder();
+      let buf = "", texts = [];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream:true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+          if (!line) continue;
+          const ev = JSON.parse(line);
+          if (ev.kind === "text" && ev.text) { texts.push(ev.text); ans.textContent = texts.join("\n\n"); }
+          if (ev.kind === "done" && ev.text) { texts.push(ev.text); ans.textContent = texts.join("\n\n"); }
+          if (ev.kind === "error") { ans.className = "err"; ans.textContent = ev.text || "error"; }
+        }
+      }
+    } catch (e) { ans.className = "err"; ans.textContent = "Jarvis unreachable: " + e.message; }
+    return;
+  }
+  // other agents: dispatch a headless run; the reply arrives in the live feed
+  const r = await fetch("/api/run", { method:"POST", headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ agent: AGENT, task: q + " (Answer concisely; this is a status query from the dashboard.)" }) });
+  const j = await r.json();
+  ans.textContent = j.ok ? "Running — the answer will stream into Live activity below (and lands as the final ✔ line)."
+                         : (j.message || j.error);
+  if (!j.ok) ans.className = "err";
+}
+
+/* ---------------- sections ---------------- */
+async function secReports() {
+  const host = panel("This agent's reports (newest first)");
+  const d = await (await fetch("/api/agent-reports?agent=" + AGENT)).json();
+  if (!d.reports.length) { host.textContent = "No reports yet — run a pipeline analysis from Jarvis."; return; }
+  host.className = ""; host.innerHTML = "";
+  for (const r of d.reports) {
+    const div = document.createElement("div"); div.className = "rep";
+    div.innerHTML = `<div class="rh"><b>${esc(r.ticker)}</b>
+      <span class="sig ${esc(r.meta.signal || "")}">${esc(r.meta.signal || "")}</span>
+      <span class="chip">conv ${esc(r.meta.conviction ?? "?")}</span>
+      <span class="when">${ago(r.mtime)}</span></div>
+      <div class="empty" style="font-size:12px">${esc(r.meta.summary || "")}</div>
+      <pre>${esc(r.body)}</pre>`;
+    div.querySelector(".rh").onclick = () => div.classList.toggle("open");
+    host.appendChild(div);
+  }
+}
+
+function feeFor(fm, notional) {
+  if (!fm) return 0;
+  return fm.type === "pct" ? Math.max(notional * (fm.pct || 0), fm.min || 0)
+                           : (fm.per_trade || 0);
+}
+function firstNum(s) { const m = String(s ?? "").match(/[\d.]+/); return m ? parseFloat(m[0]) : null; }
+
+async function secApprovals() {
+  const host = panel("Decisions waiting on you");
+  async function load() {
+    const [d, accts] = await Promise.all([
+      (await fetch("/api/theses")).json(), (await fetch("/api/accounts")).json()]);
+    host.innerHTML = "";
+    const pend = d.theses.filter(t => (t.meta.approved || "pending").toLowerCase() === "pending");
+    const rest = d.theses.filter(t => !pend.includes(t)).slice(0, 5);
+    if (!pend.length) host.innerHTML = `<div class="empty">Nothing pending — all verdicts are decided.</div>`;
+    for (const t of pend) {
+      const m = t.meta;
+      const broker = (m.broker || "alpaca").toLowerCase();
+      const acct = accts[broker] || {};
+      const cash = acct.cash ?? 0;
+      const entryPx = firstNum(m.entry);
+      const defSize = Math.min(Math.round(cash * 0.05), cash);
+      const div = document.createElement("div"); div.className = "appr";
+      div.innerHTML = `<div class="row1"><b>${esc(m.ticker || t.file)}</b>
+          <span class="sig ${m.direction === "buy" ? "bullish" : "bearish"}">${esc(m.direction || "")}</span>
+          <span class="chip">conv ${esc(m.conviction ?? "?")}</span>
+          <span class="chip">broker: ${esc(broker)}</span>
+          <span class="when">${ago(t.mtime)}</span></div>
+        <div class="summ">entry ${esc(m.entry || "?")} · stop ${esc(m["stop-loss"] || m.stop_loss || m.stop || "?")} · target ${esc(m["take-profit"] || m.take_profit || m.target || "?")}</div>
+        <div class="summ">💰 ${esc(broker)} cash available: <b style="color:var(--text)">$${cash.toLocaleString()}</b>
+          · fees: ${esc(acct.fee_model?.note || "none")}</div>
+        <div class="summ" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label>Position size $</label>
+          <input class="size" type="number" min="1" max="${cash}" step="100" value="${defSize}"
+            style="width:110px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 8px">
+          <span class="est"></span></div>
+        <div class="acts">
+          <button class="ok">✔ Approve &amp; execute</button>
+          <button class="no">✖ Reject</button>
+          <button class="view">read thesis</button>
+        </div><pre>${esc(t.body)}</pre>`;
+      const sizeEl = div.querySelector(".size"), estEl = div.querySelector(".est");
+      const updEst = () => {
+        const n = parseFloat(sizeEl.value) || 0;
+        const fee = feeFor(acct.fee_model, n);
+        const shares = entryPx ? Math.floor(n / entryPx) : null;
+        estEl.innerHTML = `≈ ${shares != null ? `<b style="color:var(--text)">${shares} shares</b> @ ~${entryPx}` : ""}
+          · est. fee <b style="color:${fee ? "var(--amber)" : "var(--green)"}">$${fee.toFixed(2)}</b>
+          · ${(n / (cash || 1) * 100).toFixed(1)}% of cash${n > cash ? ' · <b style="color:var(--red)">exceeds cash!</b>' : ""}`;
+      };
+      updEst(); sizeEl.addEventListener("input", updEst);
+      div.querySelector(".view").onclick = () => div.classList.toggle("open");
+      div.querySelector(".ok").onclick = async () => {
+        const n = parseFloat(sizeEl.value) || 0;
+        if (n <= 0 || n > cash) { alert("Pick a size between $1 and available cash."); return; }
+        const fee = feeFor(acct.fee_model, n);
+        if (!confirm(`Approve ${m.ticker}: $${n.toLocaleString()} on ${broker} (est. fee $${fee.toFixed(2)}, paper only)?`)) return;
+        const r = await (await fetch("/api/thesis-action", { method:"POST",
+          headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ file: t.file, action: "approve", size_usd: n }) })).json();
+        alert(r.ok ? "Approved — Jarvis is executing it now (watch his feed)." : (r.error || "failed"));
+        load();
+      };
+      div.querySelector(".no").onclick = async () => {
+        await fetch("/api/thesis-action", { method:"POST", headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify({ file: t.file, action: "reject" }) });
+        load();
+      };
+      host.appendChild(div);
+    }
+    for (const t of rest) {
+      const m = t.meta, appr = (m.approved || "").toLowerCase();
+      const div = document.createElement("div"); div.className = "appr";
+      div.innerHTML = `<div class="row1"><b>${esc(m.ticker || t.file)}</b>
+        <span class="chip ${appr === "yes" ? "yes" : "no"}">${appr === "yes" ? "approved" : "rejected"}</span>
+        <span class="when">${ago(t.mtime)}</span></div>`;
+      host.appendChild(div);
+    }
+  }
+  await load();
+  setInterval(load, 20000);
+}
+
+async function secBrokers() {
+  const host = panel("Broker connections (MCP)");
+  const d = await (await fetch("/api/mcp-status")).json();
+  host.className = ""; host.innerHTML = "";
+  for (const [name, s] of Object.entries(d)) {
+    const row = document.createElement("div"); row.className = "mrow";
+    row.innerHTML = `<span class="dot ${s.ok ? "ok" : ""}"></span><b>${esc(name)}</b>
+      <span class="empty">${esc(s.note || "")}</span>`;
+    host.appendChild(row);
+  }
+}
+
+async function secLedger() {
+  const host = panel("Ledger snapshot");
+  try {
+    const d = await (await fetch("/api/ledger")).json();
+    if (d.error) { host.textContent = "no ledger yet"; return; }
+    const t = d.totals || {};
+    host.className = ""; host.innerHTML = `<div class="tiles">
+      <div class="tile"><div class="l">equity</div><div class="v">$${Number(t.equity).toLocaleString()}</div></div>
+      <div class="tile"><div class="l">unrealized</div><div class="v ${t.unrealized_pl >= 0 ? "up" : "down"}">${Number(t.unrealized_pl).toFixed(0)}</div></div>
+      <div class="tile"><div class="l">realized</div><div class="v ${t.realized_pl >= 0 ? "up" : "down"}">${Number(t.realized_pl).toFixed(0)}</div></div>
+      <div class="tile"><div class="l">closed</div><div class="v">${t.trades_closed ?? 0}</div></div></div>
+      <p style="margin-top:10px"><a href="/portfolio">open the full Portfolio dashboard →</a></p>`;
+  } catch { host.textContent = "ledger unavailable"; }
+}
+
+async function secFiles() {
+  const host = panel("Files & records");
+  const d = await (await fetch("/api/data?agent=" + AGENT)).json();
+  if (!d.files?.length) { host.textContent = "no data sources configured"; return; }
+  host.className = ""; host.innerHTML = "";
+  for (const f of d.files) {
+    const h = document.createElement("div");
+    h.innerHTML = `<div class="rep open"><div class="rh"><b>${esc(f.title)}</b>
+      <span class="when">${esc(f.path)}</span></div>
+      <pre class="plain" style="display:block">${esc(f.content)}</pre></div>`;
+    host.appendChild(h);
+  }
+}
+
+function secLinks() {
+  const host = panel("Quick actions");
+  host.className = ""; host.innerHTML = `
+    <p><a href="http://127.0.0.1:7788/" target="_blank">💬 Open the full Jarvis chat →</a></p>
+    <p style="margin-top:6px"><a href="/trading">📈 Trading Desk (pipeline view) →</a></p>`;
+}
+
+async function secModel() {
+  const host = panel("Model (which LLM this agent thinks with)");
+  const d = await (await fetch("/api/models")).json();
+  const current = AGENT === "jarvis" ? (d.config.jarvis || "inherit")
+                                     : (d.config.agents?.[AGENT] || "inherit");
+  host.className = ""; host.innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select style="background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 10px">
+        ${d.options.map(o => `<option ${o === current ? "selected" : ""}>${esc(o)}</option>`).join("")}
+      </select>
+      <button style="border:1px solid var(--cyan);color:var(--cyan);background:none;border-radius:8px;padding:7px 14px;cursor:pointer">apply</button>
+      <span class="empty" style="font-size:12px">current: <b style="color:var(--text)">${esc(current)}</b></span>
+    </div>
+    <p class="empty" style="font-size:12px;margin-top:8px">
+      inherit = the session default. opus = deepest reasoning, sonnet = balanced,
+      haiku = fast &amp; cheap. ${d.config.local?.enabled
+        ? "Local models are active."
+        : "Local LLM slots appear here once a local endpoint is configured in models.json (see its note field)."}
+    </p>
+    <div class="msg empty" style="font-size:12px"></div>`;
+  host.querySelector("button").onclick = async () => {
+    const model = host.querySelector("select").value;
+    const r = await (await fetch("/api/agent-model", { method:"POST",
+      headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({ agent: AGENT, model }) })).json();
+    host.querySelector(".msg").textContent = r.ok
+      ? `✔ ${AGENT} → ${model}. ${r.note}` : (r.error || "failed");
+  };
+}
+
+const SECTIONS = { reports: secReports, approvals: secApprovals, brokers: secBrokers,
+                   ledger: secLedger, files: secFiles, links: secLinks };
+(async () => { await secModel(); for (const s of cfg.sections) await SECTIONS[s](); })();
+if (IS_JARVIS) $("ask-title").textContent = "Talk to Jarvis";
+
+pollHeader(); setInterval(pollHeader, 3500);
+
+/* live run events for non-jarvis agents */
+if (!IS_JARVIS) {
+  const es = new EventSource("/api/events");
+  es.onmessage = (m) => {
+    const ev = JSON.parse(m.data);
+    if (ev.agent !== AGENT) return;
+    const feed = $("feed");
+    const empty = feed.querySelector(".empty"); if (empty) empty.remove();
+    feedLine(feed, ev.kind, ev.text, ev.cost);
+    if ((ev.kind === "done" || ev.kind === "error") && $("answer").style.display === "block") {
+      $("answer").textContent = ev.text || ($("answer").textContent);
+    }
+  };
+}
+</script>
+</body>
+</html>
