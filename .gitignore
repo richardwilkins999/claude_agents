@@ -25,3 +25,8 @@ portfolio.md
 watchlist.md
 approvals.json
 models.json
+
+# Voice models (large, re-downloadable)
+*.onnx
+*.onnx.json
+vosk-model/

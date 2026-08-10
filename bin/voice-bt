@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Pair/connect a Bluetooth headset for the voice daemon, then make it the
+# default speaker + mic and (re)start voice.
+#   voice-bt            list devices + status
+#   voice-bt scan       scan for nearby devices (~15s)
+#   voice-bt <MAC>      pair+connect that device, set default, restart voice
+set -e
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+
+case "${1:-}" in
+  scan)
+    echo "Scanning 15s — put your headset in pairing mode…"
+    bluetoothctl --timeout 15 scan on || true
+    bluetoothctl devices
+    ;;
+  "" )
+    echo "== Bluetooth devices =="; bluetoothctl devices || true
+    echo "== Current default sink (speaker) =="; wpctl status 2>/dev/null | grep -A3 Sinks | grep '\*' || true
+    echo "== Current default source (mic) =="; wpctl status 2>/dev/null | grep -A3 Sources | grep '\*' || echo "  (no mic source — connect a headset)"
+    echo; echo "Usage: voice-bt scan   |   voice-bt <MAC-address>"
+    ;;
+  * )
+    MAC="$1"
+    echo "Pairing + connecting $MAC…"
+    bluetoothctl trust "$MAC" || true
+    bluetoothctl pair "$MAC" || true
+    bluetoothctl connect "$MAC"
+    sleep 2
+    # set it as default sink and source if present
+    for id in $(wpctl status | grep -iE "bluez|$MAC" | grep -oE '^\s+\*?\s+[0-9]+' | grep -oE '[0-9]+'); do
+      wpctl set-default "$id" 2>/dev/null || true
+    done
+    echo "== now default =="
+    wpctl status | grep -A3 -E "Sinks|Sources" | grep '\*' || true
+    echo "Restarting voice daemon on the new device…"
+    systemctl --user restart agent-voice
+    echo "Done. Say 'Bob' or 'Claire'."
+    ;;
+esac

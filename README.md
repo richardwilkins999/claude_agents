@@ -39,6 +39,25 @@ Real credentials (`brokers.env`, `alpaca.env`, `telegram.env`), personal data
 5. Copy `*.env.example` to real `.env` files and fill in credentials.
 6. `systemctl --user enable --now agent-dashboard agent-jarvis`
 
+## Voice (local, hands-free)
+
+`agent-dashboard/voiced.py` is a local voice daemon (systemd `agent-voice`):
+mic → **Vosk** speech-to-text → wake-word routing → Bob/Claire → **Piper**
+text-to-speech → speakers. Fully offline except the LLM calls. Say "Bob …" or
+"Claire …"; the one you addressed stays the target until you name the other;
+"stop" cuts off speech.
+
+- Audio routes through **PipeWire** (ALSA `pipewire` device), so it follows
+  whatever you set as the default speaker/mic. Connect a **Bluetooth** headset
+  and it uses it automatically — `voice-bt scan` then `voice-bt <MAC>` pairs,
+  sets it default, and restarts the daemon. Or pin a device in `voice.env`
+  (`VOICE_MIC` / `VOICE_OUT`; e.g. `plughw:1,0` for the analog mic).
+- Models live in `~/voice/` (not in the repo, ~170MB): `vosk-model/` (STT) and
+  `bob.onnx` / `claire.onnx` (Piper voices — en_GB alan / jenny). Reinstall with
+  `pip install vosk piper-tts` and re-download per the daemon's docstring.
+- There's also a browser Voice Console at `/voice` (Web Speech API) for when
+  you're at the screen — but the local daemon is the hands-free path.
+
 ## Testing
 
 The suite lives in `agent-dashboard/tests/` and uses only the Python standard

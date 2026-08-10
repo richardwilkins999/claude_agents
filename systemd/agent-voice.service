@@ -1,0 +1,14 @@
+[Unit]
+Description=Local voice daemon for Bob & Claire (Vosk STT + Piper TTS)
+After=agent-bob.service agent-claire.service pipewire.service
+
+[Service]
+Environment=XDG_RUNTIME_DIR=%t
+EnvironmentFile=-%h/agent-dashboard/voice.env
+ExecStart=/home/richard/claude-sdk/.venv/bin/python /home/richard/agent-dashboard/voiced.py
+WorkingDirectory=/home/richard/agent-dashboard
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
