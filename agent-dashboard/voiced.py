@@ -47,6 +47,8 @@ HOME = Path.home()
 os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 MIC = os.environ.get("VOICE_MIC", "pipewire")
 OUT = os.environ.get("VOICE_OUT", "pipewire")
+# PipeWire node NAME to play to (survives reconnects, unlike node ids)
+OUT_TARGET = os.environ.get("VOICE_OUT_TARGET", "").strip()
 VOICE_DIR = Path(os.environ.get("VOICE_DIR", str(HOME / "voice")))
 PIPER = str(HOME / "claude-sdk/.venv/bin/piper")
 STT_KIND = os.environ.get("VOICE_STT", "whisper").lower()
@@ -90,14 +92,24 @@ def stop_speaking():
 
 
 def _play(path):
+    """Play a wav. If VOICE_OUT_TARGET is set (a PipeWire node *name*, e.g. a
+    Bluetooth speaker), route there explicitly — node ids change on every
+    reconnect, names don't. Otherwise use the ALSA device in VOICE_OUT."""
     global _speak_proc
-    p = subprocess.Popen(["aplay", "-D", OUT, "-q", path],
-                         stderr=subprocess.DEVNULL)
+    if OUT_TARGET:
+        cmd = ["pw-play", "--target", OUT_TARGET, path]
+    else:
+        cmd = ["aplay", "-D", OUT, "-q", path]
+    p = subprocess.Popen(cmd, stderr=subprocess.DEVNULL)
     with _speak_lock:
         _speak_proc = p
     p.wait()
     with _speak_lock:
         _speak_proc = None
+    if p.returncode not in (0, -15) and OUT_TARGET:
+        # target vanished (speaker off?) — fall back to the default sink
+        subprocess.run(["aplay", "-D", "pipewire", "-q", path],
+                       stderr=subprocess.DEVNULL)
 
 
 def speak(who, text):
@@ -335,7 +347,7 @@ def calibrate(mic, seconds=1.2):
 
 def listen():
     stt = STT()
-    log(f"voice daemon — mic {MIC}, out {OUT}, target {target}, "
+    log(f"voice daemon — mic {MIC}, out {OUT_TARGET or OUT}, target {target}, "
         f"stt {stt.kind}, silence {SILENCE_SEC}s, follow-up {FOLLOWUP_SEC}s")
     greeted = warned = False
     while True:
