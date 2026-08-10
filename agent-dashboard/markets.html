@@ -89,8 +89,19 @@
 <div class="grid">
   <div class="panel">
     <h2 id="listtitle">Listings</h2>
+    <div class="controls" style="margin-bottom:8px">
+      <button id="mode-curated" class="on">★ Curated</button>
+      <button id="mode-full">Full exchange</button>
+      <span id="fullsort" style="display:none">
+        <button id="sort-cap" class="on">by market cap</button>
+        <button id="sort-price">by price ▼</button>
+      </span>
+    </div>
     <div id="listwrap"><table id="list"></table></div>
-    <div class="note">Curated liquid names per exchange — use search for anything else. Prices via Yahoo Finance, ~1 min delay.</div>
+    <div id="pager" style="display:none;margin-top:8px;display:none;gap:8px;align-items:center">
+      <button id="prev">‹ prev</button><span id="pageinfo" style="color:var(--muted);font-size:12px"></span><button id="next">next ›</button>
+    </div>
+    <div class="note" id="listnote">★ Curated = hand-picked liquid names the trading agents track. Full = every listing on the exchange, sortable by price. Prices via Yahoo Finance, ~1 min delay.</div>
   </div>
 
   <div class="panel">
@@ -133,7 +144,8 @@ async function loadExchanges() {
   const d = await (await fetch("/api/exchanges")).json();
   $("exch").innerHTML = d.exchanges.map(e =>
     `<option value="${e.code}" ${e.code === curExch ? "selected" : ""}>${esc(e.name)}</option>`).join("");
-  $("exch").onchange = () => { curExch = $("exch").value; loadListings(); };
+  d.exchanges.forEach(e => EXCH_NAME[e.code] = e.name);
+  $("exch").onchange = () => { curExch = $("exch").value; fullOffset = 0; listMode === "full" ? loadFull() : loadListings(); };
 }
 
 function sparkline(canvas, closes, up) {
@@ -148,9 +160,60 @@ function sparkline(canvas, closes, up) {
   c.stroke();
 }
 
+// ---- Curated vs Full mode ----
+let listMode = "curated", fullSort = "marketcap", fullDir = "desc", fullOffset = 0, fullTotal = 0;
+const PAGE = 100;
+$("mode-curated").onclick = () => { listMode = "curated"; syncModeUI(); loadListings(); };
+$("mode-full").onclick = () => { listMode = "full"; fullOffset = 0; syncModeUI(); loadFull(); };
+$("sort-cap").onclick = () => { fullSort = "marketcap"; fullDir = "desc"; fullOffset = 0; syncSortUI(); loadFull(); };
+$("sort-price").onclick = () => { fullSort = "price"; fullDir = fullDir === "asc" ? "desc" : "asc"; fullOffset = 0; syncSortUI(); loadFull(); };
+$("prev").onclick = () => { if (fullOffset >= PAGE) { fullOffset -= PAGE; loadFull(); } };
+$("next").onclick = () => { if (fullOffset + PAGE < fullTotal) { fullOffset += PAGE; loadFull(); } };
+function syncModeUI() {
+  $("mode-curated").classList.toggle("on", listMode === "curated");
+  $("mode-full").classList.toggle("on", listMode === "full");
+  $("fullsort").style.display = listMode === "full" ? "" : "none";
+  $("pager").style.display = listMode === "full" ? "flex" : "none";
+}
+function syncSortUI() {
+  $("sort-cap").classList.toggle("on", fullSort === "marketcap");
+  $("sort-price").classList.toggle("on", fullSort === "price");
+  $("sort-price").textContent = "by price " + (fullDir === "asc" ? "▲" : "▼");
+}
+
+async function loadFull() {
+  const tbl = $("list");
+  $("listtitle").textContent = (EXCH_NAME[curExch] || curExch) + " — full listing";
+  tbl.innerHTML = `<tr><td colspan="5" style="color:var(--muted)">loading full listing…</td></tr>`;
+  try {
+    const d = await (await fetch(`/api/exchange-full?code=${curExch}&sort=${fullSort}&dir=${fullDir}&offset=${fullOffset}&size=${PAGE}`)).json();
+    if (d.error) { tbl.innerHTML = `<tr><td style="color:var(--red)">${esc(d.error)}</td></tr>`; return; }
+    fullTotal = d.total || 0;
+    tbl.innerHTML = `<tr><th>company</th><th>symbol</th><th style="text-align:right">price</th>
+      <th style="text-align:right">day</th><th style="text-align:right">mkt cap</th></tr>`;
+    Object.keys(listRows).forEach(k => delete listRows[k]);
+    for (const r of d.rows) {
+      const tr = document.createElement("tr"); tr.className = "row";
+      const chg = r.change ?? 0;
+      const cap = r.mktcap ? (r.mktcap >= 1e9 ? (r.mktcap/1e9).toFixed(1)+"B" : (r.mktcap/1e6).toFixed(0)+"M") : "—";
+      tr.innerHTML = `<td>${esc(r.name || "")}</td><td style="color:var(--muted)">${esc(r.symbol)}</td>
+        <td style="text-align:right">${r.price != null ? r.price.toLocaleString(undefined,{maximumFractionDigits:3}) : "—"}</td>
+        <td style="text-align:right" class="${chg>=0?"up":"down"}">${chg>=0?"▲":"▼"} ${Math.abs(chg).toFixed(2)}%</td>
+        <td style="text-align:right;color:var(--muted)">${cap}</td>`;
+      tr.onclick = () => select(r.symbol, r.name);
+      listRows[r.symbol] = { tr, name: r.name };
+      tbl.appendChild(tr);
+    }
+    $("pageinfo").textContent = `${fullOffset+1}–${Math.min(fullOffset+PAGE, fullTotal)} of ${fullTotal.toLocaleString()}`;
+    $("prev").disabled = fullOffset < PAGE; $("next").disabled = fullOffset + PAGE >= fullTotal;
+  } catch (e) { tbl.innerHTML = `<tr><td style="color:var(--red)">full listing unavailable: ${esc(e.message)}</td></tr>`; }
+}
+
+const EXCH_NAME = {};
 async function loadListings() {
   const d = await (await fetch("/api/exchange?code=" + curExch)).json();
-  $("listtitle").textContent = d.name + " — top listings (" + d.cur + ")";
+  EXCH_NAME[curExch] = d.name;
+  $("listtitle").textContent = d.name + " — curated (" + d.cur + ")";
   const tbl = $("list");
   tbl.innerHTML = `<tr><th>company</th><th>symbol</th><th style="text-align:right">price</th>
     <th style="text-align:right">day</th><th></th></tr>`;
@@ -350,7 +413,7 @@ for (const [id, [agent, label]] of Object.entries(RUN_AGENTS)) {
 }
 
 /* ------------------------------ boot ------------------------------ */
-mkCharts(); loadExchanges().then(loadListings);
+mkCharts(); syncSortUI(); loadExchanges().then(loadListings);
 setInterval(refreshSpark, 60000);
 setInterval(() => { if (curSymbol) loadAnalysis(); }, 45000);
 </script>

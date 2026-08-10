@@ -77,6 +77,15 @@ class TestApiShapes(unittest.TestCase):
         self.assertEqual(d["cur"], "SGD")
         self.assertTrue(any(s["symbol"] == "D05.SI" for s in d["symbols"]))
 
+    def test_full_exchange_listing_price_sorted(self):
+        # full SGX listing sorted by price ascending — cheapest first
+        _, d = get(DASH + "/api/exchange-full?code=SGX&sort=price&dir=asc&size=10", 25)
+        if "error" in d:
+            self.skipTest("screener unavailable (network/crumb)")
+        self.assertGreater(d["total"], 100)         # SGX has hundreds of names
+        prices = [r["price"] for r in d["rows"] if r["price"] is not None]
+        self.assertEqual(prices, sorted(prices))    # ascending order held
+
 
 @unittest.skipUnless(dashboard_up(), "dashboard not running")
 class TestLiveFX(unittest.TestCase):

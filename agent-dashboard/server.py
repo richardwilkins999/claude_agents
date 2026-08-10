@@ -729,6 +729,77 @@ EXCHANGES = {
 }
 
 
+# Yahoo screener exchange codes for the full-listing feature
+SCREENER_CODE = {"NASDAQ": "NMS", "NYSE": "NYQ", "LSE": "LSE", "SGX": "SES",
+                 "HKEX": "HKG", "TSE": "JPX", "ASX": "ASX", "XETRA": "GER",
+                 "PARIS": "PAR", "NSE": "NSI"}
+_crumb = {"cookie": None, "crumb": None, "ts": 0}
+
+
+def _yahoo_crumb():
+    """Fetch (and cache ~20 min) the cookie + crumb the screener API needs."""
+    now = time.time()
+    if _crumb["crumb"] and now - _crumb["ts"] < 1200:
+        return _crumb["cookie"], _crumb["crumb"]
+    import http.cookiejar
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    opener.addheaders = [("User-Agent", "Mozilla/5.0")]
+    try:
+        opener.open("https://fc.yahoo.com/", timeout=10)
+    except Exception:
+        pass
+    cookie = "; ".join(f"{c.name}={c.value}" for c in cj)
+    req = urllib.request.Request(
+        "https://query2.finance.yahoo.com/v1/test/getcrumb",
+        headers={"User-Agent": "Mozilla/5.0", "Cookie": cookie})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        crumb = r.read().decode()
+    _crumb.update(cookie=cookie, crumb=crumb, ts=now)
+    return cookie, crumb
+
+
+def screener_page(code, sort="marketcap", direction="desc", offset=0, size=100):
+    """A page of an exchange's full listing via the Yahoo screener API,
+    server-side sorted so 'sort by price' spans the whole exchange. Cached 60s."""
+    scr = SCREENER_CODE.get(code)
+    if not scr:
+        return {"error": "unknown exchange"}
+    size = max(1, min(int(size), 250))
+    field = "intradayprice" if sort == "price" else "intradaymarketcap"
+    stype = "ASC" if direction == "asc" else "DESC"
+    ckey = f"scr:{scr}:{field}:{stype}:{offset}:{size}"
+    now = time.time()
+    hit = market_cache.get(ckey)
+    if hit and now - hit[0] < 60:
+        return hit[1]
+    cookie, crumb = _yahoo_crumb()
+    body = json.dumps({
+        "size": size, "offset": int(offset), "sortField": field,
+        "sortType": stype, "quoteType": "EQUITY",
+        "query": {"operator": "AND",
+                  "operands": [{"operator": "EQ", "operands": ["exchange", scr]}]},
+    }).encode()
+    req = urllib.request.Request(
+        f"https://query1.finance.yahoo.com/v1/finance/screener?crumb={crumb}",
+        data=body, headers={"User-Agent": "Mozilla/5.0", "Cookie": cookie,
+                            "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        raw = json.load(r)
+    res = raw["finance"]["result"][0]
+    out = {"total": res.get("total", 0), "offset": int(offset), "size": size,
+           "sort": sort, "dir": direction,
+           "rows": [{"symbol": q.get("symbol"),
+                     "name": q.get("shortName") or q.get("longName"),
+                     "price": q.get("regularMarketPrice"),
+                     "change": q.get("regularMarketChangePercent"),
+                     "cur": q.get("currency"),
+                     "mktcap": q.get("marketCap")}
+                    for q in res.get("quotes", [])]}
+    market_cache[ckey] = (now, out)
+    return out
+
+
 def yahoo_spark(symbols):
     """Batch price + day sparkline for a list of symbols, cached 60s."""
     url = ("https://query1.finance.yahoo.com/v8/finance/spark?symbols="
@@ -1285,6 +1356,17 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"code": code, "name": e["name"], "cur": e["cur"],
                         "symbols": [{"symbol": s, "name": n}
                                     for s, n in e["symbols"]]})
+        elif url.path == "/api/exchange-full":
+            q = parse_qs(url.query)
+            try:
+                self._json(screener_page(
+                    q.get("code", [""])[0],
+                    q.get("sort", ["marketcap"])[0],
+                    q.get("dir", ["desc"])[0],
+                    int(q.get("offset", ["0"])[0]),
+                    int(q.get("size", ["100"])[0])))
+            except Exception as e:
+                self._json({"error": f"screener unavailable: {e}"}, 502)
         elif url.path == "/api/spark":
             syms = [s for s in parse_qs(url.query).get("symbols", [""])[0]
                     .split(",") if VALID_SYMBOL.match(s)][:40]
