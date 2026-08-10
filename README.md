@@ -62,6 +62,14 @@ text-to-speech → speakers. Fully offline except the LLM calls. Say "Bob …" o
 - Models live in `~/voice/` (not in the repo, ~400MB): `whisper/`, `vosk-model/`,
   and `bob.onnx` / `claire.onnx` (Piper voices — en_GB alan / jenny). Reinstall
   with `pip install faster-whisper vosk piper-tts`; models re-download on first run.
+- **Bluetooth speakerphone mic (e.g. JBL GO2):** Linux needs the HFP profile,
+  which is off by default. `config/wireplumber/51-bluez-hfp.conf` (install to
+  `~/.config/wireplumber/wireplumber.conf.d/`) enables the native HFP backend
+  with **mSBC disabled** — mSBC's SCO transport fails on this adapter, CVSD
+  works. Then `wpctl set-profile <device> headset-head-unit` exposes the mic.
+  Note the Bluetooth trade-off: A2DP = great speaker, no mic; HFP = mic works
+  but that speaker drops to telephone quality. The shipped `voice.env` therefore
+  takes the **mic from the JBL** and sends **speech out to the monitor**.
 - There's also a browser Voice Console at `/voice` (Web Speech API) for when
   you're at the screen — but the local daemon is the hands-free path.
 
