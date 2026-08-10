@@ -49,6 +49,8 @@ MIC = os.environ.get("VOICE_MIC", "pipewire")
 OUT = os.environ.get("VOICE_OUT", "pipewire")
 # PipeWire node NAME to play to (survives reconnects, unlike node ids)
 OUT_TARGET = os.environ.get("VOICE_OUT_TARGET", "").strip()
+# PipeWire node NAME to capture from (e.g. a Bluetooth speakerphone mic)
+MIC_TARGET = os.environ.get("VOICE_MIC_TARGET", "").strip()
 VOICE_DIR = Path(os.environ.get("VOICE_DIR", str(HOME / "voice")))
 PIPER = str(HOME / "claude-sdk/.venv/bin/piper")
 STT_KIND = os.environ.get("VOICE_STT", "whisper").lower()
@@ -309,11 +311,17 @@ def rms(buf):
 
 
 def open_mic():
-    p = subprocess.Popen(
-        ["arecord", "-D", MIC, "-f", "S16_LE", "-r", str(RATE), "-c", "1",
-         "-t", "raw", "-q"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    time.sleep(0.4)
+    """Capture raw 16k mono s16. If VOICE_MIC_TARGET names a PipeWire node
+    (e.g. a Bluetooth mic) capture from it explicitly — names survive
+    reconnects and don't depend on the fiddly 'default source' routing."""
+    if MIC_TARGET:
+        cmd = ["pw-record", "--target", MIC_TARGET, "--rate", str(RATE),
+               "--channels", "1", "--format", "s16", "-"]
+    else:
+        cmd = ["arecord", "-D", MIC, "-f", "S16_LE", "-r", str(RATE),
+               "-c", "1", "-t", "raw", "-q"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    time.sleep(0.6)
     return None if p.poll() is not None else p
 
 
@@ -340,14 +348,17 @@ def calibrate(mic, seconds=1.2):
             break
         levels.append(rms(data))
     floor = sorted(levels)[len(levels) // 2] if levels else 0
+    peak = max(levels) if levels else 0
     thresh = max(60, int(floor * 3.5) + 40)   # sensitive, but above the floor
-    log(f"calibrated: noise floor ~{floor}, speech threshold {thresh}")
+    log(f"calibrated: noise floor ~{floor}, peak {peak}, threshold {thresh}")
+    if peak < 8:
+        log("WARNING: the input is essentially flat — no working microphone.")
     return thresh
 
 
 def listen():
     stt = STT()
-    log(f"voice daemon — mic {MIC}, out {OUT_TARGET or OUT}, target {target}, "
+    log(f"voice daemon — mic {MIC_TARGET or MIC}, out {OUT_TARGET or OUT}, target {target}, "
         f"stt {stt.kind}, silence {SILENCE_SEC}s, follow-up {FOLLOWUP_SEC}s")
     greeted = warned = False
     while True:
@@ -365,9 +376,6 @@ def listen():
             greeted = True
             flush_mic(mic)            # don't transcribe our own greeting
         thresh = RMS_SILENCE or calibrate(mic)
-        if thresh <= 105 and not RMS_SILENCE:
-            log("NOTE: input level is very low — if nothing is heard, no "
-                "microphone is really attached (connect a headset: voice-bt).")
         log("microphone live — listening.")
         buf = bytearray()
         silence_for = 0.0
