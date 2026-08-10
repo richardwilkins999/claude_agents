@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import shutil
 import subprocess
 import threading
@@ -450,9 +451,56 @@ def agent_reports(agent):
     return sorted(out, key=lambda r: -r["mtime"])
 
 
+# --------------------------------------------------- approval ledger --
+# The approval gate's integrity: an execution requires a server-minted,
+# single-use token that ONLY this endpoint produces. A chat message alone
+# ("Richard approved…") can no longer authorize a trade — the executor must
+# verify the token against this ledger, and the reconciliation sweep flags
+# any approval that never reaches "executed".
+APPROVALS_FILE = HOME / "Documents/trading/portfolio/approvals.json"
+
+
+def jarvis_up():
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:7788/status", timeout=4):
+            return True
+    except Exception:
+        return False
+
+
+def ask_jarvis(text):
+    """Dispatch a turn to Jarvis; return True if he was reachable to accept it.
+    Does NOT block for the turn to finish — the worker runs it independently."""
+    if not jarvis_up():
+        return False
+    ask_jarvis_async(text)
+    return True
+
+
+def load_approvals():
+    with acct_lock:
+        try:
+            return json.loads(APPROVALS_FILE.read_text())
+        except Exception:
+            return {}
+
+
+def save_approvals(d):
+    with acct_lock:
+        APPROVALS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        APPROVALS_FILE.write_text(json.dumps(d, indent=1))
+
+
+def _fm_set(fm, key, value):
+    if re.search(rf"^{key}:.*$", fm, re.M):
+        return re.sub(rf"^{key}:.*$", f"{key}: {value}", fm, flags=re.M)
+    return fm.rstrip() + f"\n{key}: {value}"
+
+
 def thesis_action(fname, action, size_usd=None):
-    """Approve (with a chosen position size) or reject a thesis; on approve,
-    hand it to Jarvis to execute at that size."""
+    """Approve (with a chosen position size) or reject a thesis. On approve,
+    mint a single-use token, record it in the approvals ledger, and ask
+    Jarvis to execute — the executor must verify the token before trading."""
     if action not in ("approve", "reject"):
         return {"error": "bad action"}, 400
     f = THESES_DIR / os.path.basename(fname)
@@ -465,33 +513,124 @@ def thesis_action(fname, action, size_usd=None):
     if not m:
         return {"error": "thesis has no front-matter"}, 500
     fm = m.group(1)
-    if re.search(r"^approved:.*$", fm, re.M):
-        fm = re.sub(r"^approved:.*$", f"approved: {value}", fm, flags=re.M)
-    else:
-        fm += f"\napproved: {value}"
-    fm = re.sub(r"^approved_(at|via|size_usd):.*\n?", "", fm, flags=re.M).rstrip()
+    fm = re.sub(r"^(approved_(at|via|size_usd)|approval_token):.*\n?", "",
+                fm, flags=re.M).rstrip()
+    fm = _fm_set(fm, "approved", value)
     fm += f"\napproved_at: {stamp}\napproved_via: dashboard"
-    size_note = ""
-    if action == "approve" and size_usd:
-        try:
-            size_usd = round(float(size_usd), 2)
-            fm += f"\napproved_size_usd: {size_usd}"
-            size_note = (f" Richard chose a position size of "
-                         f"US${size_usd:,.2f} (approved_size_usd in the "
-                         f"front-matter) — the executor must use it, still "
-                         f"capped by the risk rules.")
-        except (TypeError, ValueError):
-            pass
+    broker = "alpaca"
+    bm = re.search(r"^broker:\s*(\S+)", fm, re.M)
+    if bm:
+        broker = bm.group(1).lower()
+    size_note, token = "", None
+    if action == "approve":
+        if size_usd:
+            try:
+                size_usd = round(float(size_usd), 2)
+                fm += f"\napproved_size_usd: {size_usd}"
+                size_note = (f" Chosen position size: {size_usd:,.2f} "
+                             f"(approved_size_usd; use it, capped by risk "
+                             f"rules and cash).")
+            except (TypeError, ValueError):
+                size_usd = None
+        token = secrets.token_hex(16)
+        fm += f"\napproval_token: {token}"
+        appr = load_approvals()
+        appr[f.name] = {"token": token, "status": "approved", "broker": broker,
+                        "size_usd": size_usd, "approved_at": stamp,
+                        "dispatched": False}
+        save_approvals(appr)
     f.write_text(text[:m.start(1)] + fm + text[m.end(1):])
     if action == "approve":
-        ask_jarvis_async(
-            f"Richard clicked APPROVE on thesis {f.name} in the dashboard — "
-            f"that is his explicit approval.{size_note} Proceed: hand it to "
-            f"trading-executor on the thesis' broker (default alpaca), then "
-            f"run portfolio-tracker.")
+        ok = ask_jarvis(
+            f"Richard clicked APPROVE on thesis {f.name} in the dashboard.{size_note} "
+            f"To execute you MUST first verify the approval token: run "
+            f"`curl -s -X POST http://127.0.0.1:7787/api/verify-approval "
+            f"-H 'Content-Type: application/json' -d '{{\"file\":\"{f.name}\","
+            f"\"token\":\"{token}\"}}'` — proceed to hand it to trading-executor "
+            f"on broker {broker} ONLY if that returns ok:true. After the fill, "
+            f"the executor records it via /api/execute-fill; then run "
+            f"portfolio-tracker. If verification fails, STOP and tell Richard.")
+        if not ok:
+            appr = load_approvals()
+            if f.name in appr:
+                appr[f.name]["status"] = "dispatch_failed"
+                save_approvals(appr)
+            return {"ok": True, "approved": value, "file": f.name,
+                    "executing": False,
+                    "warning": "approval recorded, but Jarvis could not be "
+                               "reached to execute — it will be retried by "
+                               "the reconciliation sweep."}, 200
+        appr = load_approvals()
+        if f.name in appr:
+            appr[f.name]["dispatched"] = True
+            save_approvals(appr)
+    else:
+        appr = load_approvals()
+        appr.pop(f.name, None)
+        save_approvals(appr)
     return {"ok": True, "approved": value, "file": f.name,
             "size_usd": size_usd if action == "approve" else None,
             "executing": action == "approve"}, 200
+
+
+def verify_approval(fname, token):
+    """Executor calls this before trading. Confirms the token matches the
+    server-minted one and the approval is live; marks it executing."""
+    fname = os.path.basename(fname or "")
+    appr = load_approvals()
+    rec = appr.get(fname)
+    if not rec:
+        return {"ok": False, "error": "no approval on record for this thesis"}, 403
+    if not token or not secrets.compare_digest(str(token), rec["token"]):
+        return {"ok": False, "error": "approval token mismatch — refusing"}, 403
+    if rec["status"] == "executed":
+        return {"ok": False, "error": "already executed", "duplicate": True}, 409
+    reverify = rec["status"] == "executing"
+    rec["status"] = "executing"
+    rec["verified_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    save_approvals(appr)
+    out = {"ok": True, "broker": rec.get("broker"), "size_usd": rec.get("size_usd")}
+    if reverify:
+        out["note"] = ("already verified earlier — check for an existing open "
+                       "order for this thesis before placing another")
+    return out, 200
+
+
+def reconcile_approvals():
+    """Flag approvals that were granted but never reached 'executed'.
+    Returns the list of stuck ones and re-nudges Jarvis once each."""
+    appr = load_approvals()
+    now = time.time()
+    stuck = []
+    changed = False
+    for fname, rec in appr.items():
+        if rec.get("status") in ("executed",):
+            continue
+        try:
+            age = now - time.mktime(time.strptime(
+                rec.get("verified_at") or rec["approved_at"],
+                "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+        except Exception:
+            age = 9999
+        # approved/dispatch_failed and older than 8 min, or executing >30 min
+        limit = 1800 if rec.get("status") == "executing" else 480
+        if age > limit and not rec.get("flagged"):
+            stuck.append({"file": fname, "status": rec.get("status"),
+                          "age_min": round(age / 60), "broker": rec.get("broker")})
+            rec["flagged"] = True
+            changed = True
+    if changed:
+        save_approvals(appr)
+        for s in stuck:
+            ask_jarvis_async(
+                f"RECONCILIATION (autonomous): thesis {s['file']} was approved "
+                f"{s['age_min']} min ago but has not reached executed status "
+                f"(current: {s['status']}). Check whether the order actually "
+                f"placed on {s['broker']}: if not and the thesis is still "
+                f"valid, re-verify its approval_token via "
+                f"/api/verify-approval and place it; if it did place, record "
+                f"it via /api/execute-fill. Report the outcome for Richard.")
+    return stuck
 
 
 # -------------------------------------------------------- world markets --
@@ -610,6 +749,49 @@ def yahoo_spark(symbols):
     return rows
 
 
+# ticker suffix -> trading currency (Yahoo convention; .L is pence not GBP)
+SUFFIX_CUR = {".SI": "SGD", ".HK": "HKD", ".T": "JPY", ".L": "GBp",
+              ".AX": "AUD", ".DE": "EUR", ".PA": "EUR", ".NS": "INR",
+              ".F": "EUR"}
+
+
+def ticker_currency(symbol):
+    for suf, cur in SUFFIX_CUR.items():
+        if symbol.upper().endswith(suf):
+            return cur
+    return "USD"
+
+
+def fx_rate(frm, to):
+    """FX rate frm->to via Yahoo, cached 5 min. Handles GBp (pence): a price
+    quoted in GBp is 1/100 of GBP, so GBp->USD = (GBP->USD)/100."""
+    to = to.upper()
+    pence = (frm == "GBp")
+    frm = "GBP" if pence else frm.upper()
+    if frm == to and not pence:
+        return 1.0
+    key = f"fx:{frm}:{to}"
+    now = time.time()
+    hit = market_cache.get(key)
+    if hit and now - hit[0] < 300:
+        base = hit[1]
+    else:
+        base = 1.0 if frm == to else None
+        try:
+            url = (f"https://query1.finance.yahoo.com/v8/finance/chart/"
+                   f"{frm}{to}=X?range=1d&interval=1d")
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                raw = json.load(r)
+            base = raw["chart"]["result"][0]["meta"]["regularMarketPrice"]
+        except Exception:
+            pass
+        market_cache[key] = (now, base)
+    if base is None:
+        return None
+    return base / 100.0 if pence else base
+
+
 def yahoo_search(q):
     from urllib.parse import quote as _q
     url = ("https://query1.finance.yahoo.com/v1/finance/search?q="
@@ -691,6 +873,65 @@ def account_action(broker, action, amount):
     return {"ok": True, "broker": broker, "cash": accts[broker]["cash"]}, 200
 
 
+def execute_fill(p):
+    """Deterministic cash/fee update on a fill — the ONLY writer of account
+    cash for trades (the executor calls this instead of hand-editing JSON).
+    Converts foreign-currency trades to the account's base currency via live
+    FX, applies the broker's fee model, guards cash, and closes the approval."""
+    broker = (p.get("broker") or "").lower()
+    ticker = (p.get("ticker") or "").upper()
+    side = (p.get("side") or "").lower()
+    try:
+        qty = float(p.get("qty"))
+        price = float(p.get("price"))
+    except (TypeError, ValueError):
+        return {"error": "qty and price required (numbers)"}, 400
+    if side not in ("buy", "sell"):
+        return {"error": "side must be buy or sell"}, 400
+    accts = load_accounts()
+    if broker not in accts:
+        return {"error": f"unknown broker {broker!r}"}, 404
+    base = accts[broker].get("currency", "USD")
+    price_cur = p.get("price_currency") or ticker_currency(ticker)
+    fx = fx_rate(price_cur, base)
+    if fx is None:
+        return {"error": f"no FX rate {price_cur}->{base}; fill not recorded"}, 502
+    notional_base = qty * price * fx
+    fee_base = p.get("fee")
+    fee_base = round(float(fee_base), 2) if fee_base is not None \
+        else estimate_fee(broker, notional_base)
+    cash = accts[broker]["cash"]
+    if side == "buy":
+        total = notional_base + fee_base
+        if total > cash + 1e-6:
+            return {"error": f"insufficient cash: need {total:.2f} {base}, "
+                             f"have {cash:.2f}"}, 400
+        accts[broker]["cash"] = round(cash - total, 2)
+    else:
+        accts[broker]["cash"] = round(cash + notional_base - fee_base, 2)
+    accts[broker]["fees_paid"] = round(accts[broker].get("fees_paid", 0) + fee_base, 2)
+    fills = accts[broker].setdefault("fills", [])
+    fills.append({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  "ticker": ticker, "side": side, "qty": qty, "price": price,
+                  "price_currency": price_cur, "fx": round(fx, 6),
+                  "notional_base": round(notional_base, 2), "fee": fee_base,
+                  "thesis": p.get("thesis")})
+    accts[broker]["fills"] = fills[-200:]
+    save_accounts(accts)
+    # close the approval loop
+    thesis = p.get("thesis")
+    if thesis:
+        appr = load_approvals()
+        rec = appr.get(os.path.basename(thesis))
+        if rec:
+            rec["status"] = "executed"
+            rec["executed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            save_approvals(appr)
+    return {"ok": True, "broker": broker, "cash": accts[broker]["cash"],
+            "fee": fee_base, "fx": round(fx, 6), "base": base,
+            "notional_base": round(notional_base, 2)}, 200
+
+
 # --------------------------------------------------------------- models --
 MODELS_FILE = BASE_DIR / "models.json"
 DEFAULT_MODELS = {
@@ -765,10 +1006,16 @@ def set_agent_model(agent, model):
 # --------------------------------------------------------------- alerts --
 DEFAULT_ALERTS = {
     "config": {"check_interval_min": 10, "default_stop_pct": 8.0,
-               "evaluations_per_ticker_per_day": 1},
-    "rules": [],      # {id,ticker,broker,type,value,basis,note,enabled}
-    "triggered": [],  # {ts,ticker,rule,price,dispatched}
+               "re_alert_step_pct": 3.0, "max_alerts_per_ticker_per_day": 6,
+               "stale_after_min": 25},
+    "rules": [],       # {id,ticker,broker,type,value,note,enabled}
+    "triggered": [],   # {ts,ticker,rule,price,why}
+    "alert_state": {}, # ticker -> {date, count, last_alert_price}
 }
+
+# Live health of the price watcher — the safety net's own status light.
+watcher_health = {"last_check": None, "last_ok": None, "checked": 0,
+                  "degraded": [], "ok": True, "note": "not started"}
 
 
 def load_alerts():
@@ -819,15 +1066,18 @@ def alerts_action(payload):
 
 
 def ask_jarvis_async(text):
+    # Fire-and-forget: Jarvis queues and runs the turn independently of this
+    # connection (the worker survives the client disconnecting), so we don't
+    # hold the socket for the whole run — a short timeout avoids thread pileup
+    # when several alerts/approvals land while Jarvis is busy.
     def go():
         try:
             req = urllib.request.Request(
                 "http://127.0.0.1:7788/ask",
                 data=json.dumps({"text": text}).encode(),
                 headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=3600) as r:
-                for _ in r:
-                    pass
+            with urllib.request.urlopen(req, timeout=120) as r:
+                r.read(1)  # confirm it was accepted, then let it run detached
         except Exception:
             pass
     threading.Thread(target=go, daemon=True).start()
@@ -852,14 +1102,19 @@ def open_positions_from_ledger():
 def watcher_loop():
     """Deterministic position watcher: quotes vs alert rules, no LLM cost.
     On a breach it records the trigger and asks Jarvis (throttled) to
-    evaluate a sell — which lands as a pending-approval thesis."""
+    evaluate a sell — which lands as a pending-approval thesis.
+    Also runs the approval reconciliation sweep each cycle."""
     while True:
+        try:
+            reconcile_approvals()
+        except Exception:
+            pass
         try:
             data = load_alerts()
             cfg = data.get("config", {})
+            state = data.setdefault("alert_state", {})
             positions = open_positions_from_ledger()
             pos_by_ticker = {p["ticker"].upper(): p for p in positions}
-            # implicit default stop rule for any open position without one
             rules = list(data.get("rules", []))
             covered = {r["ticker"] for r in rules
                        if r.get("type") == "drop_pct_from_entry"}
@@ -871,19 +1126,27 @@ def watcher_loop():
                                   "value": cfg.get("default_stop_pct", 8.0),
                                   "note": "auto default stop", "enabled": True})
             today = time.strftime("%Y-%m-%d", time.gmtime())
+            step = cfg.get("re_alert_step_pct", 3.0)
+            cap = cfg.get("max_alerts_per_ticker_per_day", 6)
             fired = False
+            degraded = []  # positions whose stop we could NOT check this cycle
+            checked = 0
+            watched = {r["ticker"].upper() for r in rules if r.get("enabled", True)}
             for r in rules:
                 if not r.get("enabled", True):
                     continue
                 t = r["ticker"].upper()
-                # a rule needs a price; positions may not exist for manual rules
                 try:
                     chart = yahoo_chart(t, "5d", "1d")
                     price = chart["meta"].get("regularMarketPrice")
                 except Exception:
-                    continue
+                    price = None
                 if price is None:
+                    # a position we can't price = the safety net is blind for it
+                    if t in pos_by_ticker:
+                        degraded.append(t)
                     continue
+                checked += 1
                 hit, why = False, ""
                 if r["type"] == "below_price" and price <= r["value"]:
                     hit, why = True, f"price {price} <= {r['value']}"
@@ -898,28 +1161,52 @@ def watcher_loop():
                                               f"{p['avg_entry']} (limit {r['value']}%)")
                 if not hit:
                     continue
-                already = [x for x in data["triggered"]
-                           if x["ticker"] == t and x["ts"][:10] == today]
-                if len(already) >= cfg.get("evaluations_per_ticker_per_day", 1):
+                # escalating re-alert: fire on first breach, then again only
+                # when price falls a further `step` % below the last alert —
+                # so a worsening position keeps nudging, up to the daily cap.
+                st = state.get(t)
+                if not st or st.get("date") != today:
+                    st = {"date": today, "count": 0, "last_alert_price": None}
+                if st["count"] >= cap:
+                    state[t] = st
                     continue
+                last = st.get("last_alert_price")
+                worsened = last is None or price <= last * (1 - step / 100)
+                if not worsened:
+                    state[t] = st
+                    continue
+                st["count"] += 1
+                st["last_alert_price"] = price
+                state[t] = st
                 data["triggered"].append(
                     {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                      "ticker": t, "rule": f"{r['type']}={r['value']}",
-                     "price": price, "why": why, "dispatched": True})
+                     "price": price, "why": why})
                 data["triggered"] = data["triggered"][-100:]
                 fired = True
                 ask_jarvis_async(
                     f"PRICE ALERT (autonomous — Richard is not in this chat): "
-                    f"{t} triggered rule {r['type']}={r['value']} ({why}). "
-                    f"Evaluate whether to exit or hold: read the position's "
-                    f"thesis and current state (use technical-analyst / "
-                    f"news-analyst if useful). If exiting is warranted, write "
-                    f"a SELL thesis with approved: pending for Richard to "
-                    f"decide on the dashboard. Do NOT execute anything.")
-            if fired:
+                    f"{t} triggered {r['type']}={r['value']} ({why}); this is "
+                    f"alert #{st['count']} today. Evaluate exit vs hold: read "
+                    f"the position's thesis and current state (use "
+                    f"technical-analyst / news-analyst if useful). If an exit "
+                    f"is warranted, write a SELL thesis with approved: pending "
+                    f"for Richard to decide on the dashboard. Do NOT execute.")
+            if fired or state:
                 save_alerts(data)
-        except Exception:
-            pass
+            # update the safety-net health light
+            now = time.time()
+            watcher_health.update(
+                last_check=now, checked=checked, degraded=degraded,
+                ok=(not degraded), positions=len(pos_by_ticker),
+                note=("monitoring " + str(len(pos_by_ticker)) + " positions"
+                      if not degraded else
+                      "DEGRADED — cannot price: " + ", ".join(degraded)))
+            if not degraded:
+                watcher_health["last_ok"] = now
+        except Exception as e:
+            watcher_health.update(ok=False, note=f"watcher error: {e}",
+                                  last_check=time.time())
         time.sleep(max(60, int(load_alerts().get("config", {})
                                .get("check_interval_min", 10)) * 60))
 
@@ -1010,6 +1297,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": str(e)}, 502)
         elif url.path == "/api/models":
             self._json({"config": load_models(), "options": model_options()})
+        elif url.path == "/api/fx":
+            q = parse_qs(url.query)
+            frm = q.get("from", ["USD"])[0]
+            to = q.get("to", ["USD"])[0]
+            self._json({"from": frm, "to": to, "rate": fx_rate(frm, to)})
         elif url.path == "/api/accounts":
             accts = load_accounts()
             q = parse_qs(url.query)
@@ -1024,6 +1316,25 @@ class Handler(BaseHTTPRequestHandler):
             self._json(accts)
         elif url.path == "/api/alerts":
             self._json(load_alerts())
+        elif url.path == "/api/watcher-health":
+            h = dict(watcher_health)
+            cfg = load_alerts().get("config", {})
+            stale_after = cfg.get("stale_after_min", 25) * 60
+            if h.get("last_check"):
+                age = time.time() - h["last_check"]
+                h["age_sec"] = round(age)
+                h["stale"] = age > stale_after
+                if h["stale"]:
+                    h["ok"] = False
+                    h["note"] = f"STALE — last checked {round(age/60)} min ago"
+            else:
+                h["stale"] = True
+            self._json(h)
+        elif url.path == "/api/approvals":
+            self._json({"approvals": load_approvals(),
+                        "stuck": [f for f, r in load_approvals().items()
+                                  if r.get("flagged") and
+                                  r.get("status") != "executed"]})
         elif url.path == "/api/agent-reports":
             agent = parse_qs(url.query).get("agent", [""])[0]
             self._json({"agent": agent, "reports": agent_reports(agent)})
@@ -1123,8 +1434,15 @@ class Handler(BaseHTTPRequestHandler):
                                         payload.get("action", ""),
                                         payload.get("amount"))
             return self._json(body, code)
+        if self.path == "/api/execute-fill":
+            body, code = execute_fill(payload)
+            return self._json(body, code)
         if self.path == "/api/alerts-action":
             body, code = alerts_action(payload)
+            return self._json(body, code)
+        if self.path == "/api/verify-approval":
+            body, code = verify_approval(payload.get("file", ""),
+                                         payload.get("token", ""))
             return self._json(body, code)
         if self.path == "/api/agent-model":
             body, code = set_agent_model(payload.get("agent", ""),

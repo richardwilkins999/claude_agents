@@ -260,6 +260,13 @@ function feeFor(fm, notional) {
                            : (fm.per_trade || 0);
 }
 function firstNum(s) { const m = String(s ?? "").match(/[\d.]+/); return m ? parseFloat(m[0]) : null; }
+const SUFFIX_CUR = { ".SI":"SGD", ".HK":"HKD", ".T":"JPY", ".L":"GBp", ".AX":"AUD",
+                     ".DE":"EUR", ".PA":"EUR", ".NS":"INR", ".F":"EUR" };
+function tickerCurrency(sym) {
+  sym = String(sym || "").toUpperCase();
+  for (const [suf, cur] of Object.entries(SUFFIX_CUR)) if (sym.endsWith(suf)) return cur;
+  return "USD";
+}
 
 async function secApprovals() {
   const host = panel("Decisions waiting on you");
@@ -296,16 +303,27 @@ async function secApprovals() {
           <button class="no">✖ Reject</button>
           <button class="view">read thesis</button>
         </div><pre>${esc(t.body)}</pre>`;
+      // currency: entry price is in the stock's local currency; size + fee
+      // are in the account's base currency. Convert for the share estimate.
+      const priceCur = tickerCurrency(m.ticker || "");
+      const baseCur = acct.currency || "USD";
+      let fx = 1;
       const sizeEl = div.querySelector(".size"), estEl = div.querySelector(".est");
       const updEst = () => {
         const n = parseFloat(sizeEl.value) || 0;
-        const fee = feeFor(acct.fee_model, n);
-        const shares = entryPx ? Math.floor(n / entryPx) : null;
-        estEl.innerHTML = `≈ ${shares != null ? `<b style="color:var(--text)">${shares} shares</b> @ ~${entryPx}` : ""}
-          · est. fee <b style="color:${fee ? "var(--amber)" : "var(--green)"}">$${fee.toFixed(2)}</b>
-          · ${(n / (cash || 1) * 100).toFixed(1)}% of cash${n > cash ? ' · <b style="color:var(--red)">exceeds cash!</b>' : ""}`;
+        const fee = feeFor(acct.fee_model, n);              // fee on base notional
+        const entryBase = entryPx ? entryPx * fx : null;   // local -> base
+        const shares = entryBase ? Math.floor(n / entryBase) : null;
+        const fxNote = priceCur !== baseCur ? ` · fx ${priceCur}→${baseCur} ${fx.toFixed(4)}` : "";
+        estEl.innerHTML = `≈ ${shares != null ? `<b style="color:var(--text)">${shares} shares</b> @ ~${entryPx} ${priceCur}` : ""}
+          · est. fee <b style="color:${fee ? "var(--amber)" : "var(--green)"}">${fee.toFixed(2)} ${baseCur}</b>
+          · ${(n / (cash || 1) * 100).toFixed(1)}% of cash${fxNote}${n > cash ? ' · <b style="color:var(--red)">exceeds cash!</b>' : ""}`;
       };
       updEst(); sizeEl.addEventListener("input", updEst);
+      if (priceCur !== baseCur) {
+        fetch(`/api/fx?from=${priceCur}&to=${baseCur}`).then(r => r.json())
+          .then(d => { if (d.rate) { fx = d.rate; updEst(); } });
+      }
       div.querySelector(".view").onclick = () => div.classList.toggle("open");
       div.querySelector(".ok").onclick = async () => {
         const n = parseFloat(sizeEl.value) || 0;

@@ -208,23 +208,51 @@ def _jarvis_model():
     return None
 
 
-OPTIONS = ClaudeAgentOptions(
-    system_prompt=SYSTEM_PROMPT,
-    setting_sources=["user"],  # load ~/.claude/agents definitions
-    permission_mode="acceptEdits",
-    model=_jarvis_model(),
-    mcp_servers=MCP_SERVERS,
-    allowed_tools=[
-        "Task", "Agent", "Bash", "Read", "Write", "Edit", "Glob", "Grep",
-        "WebSearch", "WebFetch", "TodoWrite",
-        "mcp__alpaca", "mcp__saxo", "mcp__moomoo",
-    ],
-    cwd=str(HOME),
-)
+# Durability: persist the SDK session id so a restart resumes the same
+# conversation instead of losing all memory. Context growth is bounded by an
+# auto-reset after MAX_TURNS. Runaway single runs are bounded by max_turns.
+SESSION_FILE = Path(__file__).resolve().parent / ".jarvis_session"
+MAX_TURNS_BEFORE_RESET = 50   # soft context-growth cap (durable state is on disk)
+PER_RUN_TURN_CAP = 80         # hard runaway guard within one request
+
+
+def make_options(resume=None):
+    return ClaudeAgentOptions(
+        system_prompt=SYSTEM_PROMPT,
+        setting_sources=["user"],  # load ~/.claude/agents definitions
+        permission_mode="acceptEdits",
+        model=_jarvis_model(),     # re-read on each (re)connect
+        mcp_servers=MCP_SERVERS,
+        allowed_tools=[
+            "Task", "Agent", "Bash", "Read", "Write", "Edit", "Glob", "Grep",
+            "WebSearch", "WebFetch", "TodoWrite",
+            "mcp__alpaca", "mcp__saxo", "mcp__moomoo",
+        ],
+        cwd=str(HOME),
+        resume=resume,
+        max_turns=PER_RUN_TURN_CAP,
+    )
+
+
+def _save_session(sid):
+    try:
+        SESSION_FILE.write_text(sid or "")
+    except Exception:
+        pass
+
+
+def _load_session():
+    try:
+        s = SESSION_FILE.read_text().strip()
+        return s or None
+    except Exception:
+        return None
+
 
 loop = None            # asyncio loop, set in main()
 requests_q = None      # asyncio.Queue of {"text"|"reset", "out": queue.Queue}
-state = {"busy": False, "task": None, "queued": 0}
+state = {"busy": False, "task": None, "queued": 0,
+         "turns": 0, "cost_session": 0.0, "session_id": None}
 
 # Rolling activity feed so dashboards can watch Jarvis work (GET /feed)
 from collections import deque
@@ -266,6 +294,10 @@ async def run_one(client, text, out):
     await client.query(text)
     last_text = ""
     async for msg in client.receive_response():
+        sid = getattr(msg, "session_id", None)
+        if sid and sid != state["session_id"]:
+            state["session_id"] = sid
+            _save_session(sid)
         if isinstance(msg, AssistantMessage):
             for block in msg.content:
                 if isinstance(block, TextBlock) and block.text.strip():
@@ -275,6 +307,9 @@ async def run_one(client, text, out):
                     emit(out, {"kind": "tool", "text": summarize_tool(block)})
         elif isinstance(msg, ResultMessage):
             result = (msg.result or "").strip()
+            if msg.total_cost_usd:
+                state["cost_session"] += msg.total_cost_usd
+            state["turns"] += 1
             emit(out, {
                 "kind": "error" if msg.is_error else "done",
                 # the result usually repeats the final assistant text —
@@ -286,10 +321,19 @@ async def run_one(client, text, out):
     emit(out, {"kind": "error", "text": "session ended without a result"})
 
 
+async def _fresh_client(resume=None):
+    c = ClaudeSDKClient(make_options(resume=resume))
+    await c.connect()
+    return c
+
+
 async def worker():
-    client = ClaudeSDKClient(OPTIONS)
-    await client.connect()
-    print(f"jarvis up on http://127.0.0.1:{PORT}", flush=True)
+    # resume the prior conversation across restarts if we have its id
+    resume = _load_session()
+    client = await _fresh_client(resume=resume)
+    state["session_id"] = resume
+    print(f"jarvis up on http://127.0.0.1:{PORT}"
+          f"{' (resumed)' if resume else ''}", flush=True)
     while True:
         req = await requests_q.get()
         state["queued"] = requests_q.qsize()
@@ -299,10 +343,22 @@ async def worker():
                 await client.disconnect()
             except Exception:
                 pass
-            client = ClaudeSDKClient(OPTIONS)
-            await client.connect()
+            state.update(turns=0, cost_session=0.0, session_id=None)
+            _save_session("")
+            client = await _fresh_client()
             out.put({"kind": "done", "text": "Fresh conversation started."})
             continue
+        # bound context growth: durable state (theses, ledger, positions) lives
+        # on disk, so a periodic fresh session is safe and keeps cost/turn down
+        if state["turns"] >= MAX_TURNS_BEFORE_RESET and not state["busy"]:
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
+            state.update(turns=0, cost_session=0.0, session_id=None)
+            _save_session("")
+            client = await _fresh_client()
+            broadcast("status", "auto-reset conversation (context hygiene)")
         state["busy"], state["task"] = True, req["text"][:120]
         broadcast("user", req["text"])
         try:
@@ -313,8 +369,7 @@ async def worker():
                 await client.disconnect()
             except Exception:
                 pass
-            client = ClaudeSDKClient(OPTIONS)
-            await client.connect()
+            client = await _fresh_client(resume=state["session_id"])
         finally:
             state["busy"], state["task"] = False, None
 
@@ -341,7 +396,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/status":
-            self._json(dict(state, queued=requests_q.qsize() if requests_q else 0))
+            self._json(dict(state, queued=requests_q.qsize() if requests_q else 0,
+                            reset_after=MAX_TURNS_BEFORE_RESET))
         elif self.path.startswith("/feed"):
             from urllib.parse import parse_qs, urlparse
             since = int(parse_qs(urlparse(self.path).query)

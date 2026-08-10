@@ -73,6 +73,7 @@
   <div class="tile"><div class="l">Agents working</div><div id="t-running" class="v off">…</div></div>
   <div class="tile"><div class="l">Awaiting your approval</div><div id="t-pending" class="v off">…</div></div>
   <div class="tile"><div class="l">Alerts (24h)</div><div id="t-alerts" class="v off">…</div></div>
+  <div class="tile"><div class="l">Stop-loss monitor</div><div id="t-watcher" class="v off">…</div></div>
   <div class="tile"><div class="l">Alpaca</div><div id="t-alpaca" class="v off">…</div></div>
   <div class="tile"><div class="l">Saxo</div><div id="t-saxo" class="v off">…</div></div>
   <div class="tile"><div class="l">moomoo</div><div id="t-moomoo" class="v off">…</div></div>
@@ -232,6 +233,12 @@ async function pollPending() {
     $("t-alerts").textContent = n || "none";
     $("t-alerts").className = "v " + (n ? "warn" : "off");
   } catch {}
+  try {
+    const h = await (await fetch("/api/watcher-health")).json();
+    const el = $("t-watcher");
+    if (h.stale || !h.ok) { el.textContent = "⚠ " + (h.degraded?.length ? "degraded" : "stale"); el.className = "v warn"; el.title = h.note || ""; }
+    else { el.textContent = "healthy (" + (h.positions ?? 0) + " pos)"; el.className = "v ok"; el.title = h.note || ""; }
+  } catch { $("t-watcher").textContent = "?"; }
 }
 
 pollAgents(); pollJarvis(); pollMcp(); pollPending();
