@@ -55,6 +55,8 @@ VOICE_DIR = Path(os.environ.get("VOICE_DIR", str(HOME / "voice")))
 PIPER = str(HOME / "claude-sdk/.venv/bin/piper")
 STT_KIND = os.environ.get("VOICE_STT", "whisper").lower()
 WHISPER_SIZE = os.environ.get("VOICE_WHISPER", "small.en")
+# CPU threads for whisper; more threads = lower latency on bigger models
+WHISPER_THREADS = int(os.environ.get("VOICE_WHISPER_THREADS", "8"))
 VOSK_DIR = os.environ.get("VOICE_MODEL", str(VOICE_DIR / "vosk-model"))
 RATE = 16000
 CHUNK = 2048                     # bytes read per loop (~64 ms of 16k mono s16)
@@ -167,9 +169,10 @@ class STT:
                 t0 = time.time()
                 self.model = WhisperModel(
                     WHISPER_SIZE, device="cpu", compute_type="int8",
-                    download_root=str(VOICE_DIR / "whisper"))
+                    download_root=str(VOICE_DIR / "whisper"),
+                    cpu_threads=WHISPER_THREADS, num_workers=1)
                 log(f"STT: faster-whisper {WHISPER_SIZE} ready "
-                    f"({time.time()-t0:.0f}s)")
+                    f"({time.time()-t0:.0f}s, {WHISPER_THREADS} threads)")
                 return
             except Exception as e:
                 log(f"whisper unavailable ({e}); falling back to vosk")
@@ -198,9 +201,17 @@ class STT:
 # fuzzy: what the recognizer actually produces for these names
 BOB_WORDS = r"(?:bob|bobb|rob|bop|hey bob|he bought|they bought|bob's)"
 CLAIRE_WORDS = r"(?:claire|clare|clair|clara|clear|declare|glare)"
+# "Weak" variants: common words the recognizer produces for these names on
+# telephone-quality audio ("Claire," -> "There,"). Only honoured in the LEAD
+# position followed by a pause/comma, so a mid-sentence "there" never routes.
+WEAK_CLAIRE = r"(?:there|their|they're|share|chair|flair|where)"
+WEAK_BOB = r"(?:bop|bomb|bod|bub)"
 WAKE_RE = re.compile(rf"\b({BOB_WORDS}|{CLAIRE_WORDS})\b", re.I)
 LEAD_RE = re.compile(rf"^\s*(?:hey|ok|okay|hi|yo)?\s*({BOB_WORDS}|{CLAIRE_WORDS})\b[\s,.:!-]*",
                      re.I)
+# weak match must be followed by a comma/pause — i.e. it was used as an address
+WEAK_LEAD_RE = re.compile(rf"^\s*(?:hey|ok|okay|hi|yo)?\s*({WEAK_CLAIRE}|{WEAK_BOB})\s*[,.:!-]+\s*",
+                          re.I)
 STOP_RE = re.compile(r"^\s*(stop|quiet|cancel that|shush|never mind|nevermind)\b",
                      re.I)
 # things Whisper/Vosk emit for silence or noise — never dispatch these
@@ -211,7 +222,9 @@ NOISE_RE = re.compile(
 
 
 def which_name(word):
-    return "claire" if re.fullmatch(CLAIRE_WORDS, word, re.I) else "bob"
+    if re.fullmatch(CLAIRE_WORDS, word, re.I) or re.fullmatch(WEAK_CLAIRE, word, re.I):
+        return "claire"
+    return "bob"
 
 
 def route(text):
@@ -221,6 +234,11 @@ def route(text):
     m = LEAD_RE.match(text)
     if m:                                   # "Bob, ..." / "hey Claire ..."
         target = which_name(m.group(1))
+        return target, text[m.end():].strip(), True
+    m = WEAK_LEAD_RE.match(text)
+    if m:            # "There, what is..." — mis-heard address, comma required
+        target = which_name(m.group(1))
+        log(f"(weak wake word {m.group(1)!r} -> {target})")
         return target, text[m.end():].strip(), True
     m = WAKE_RE.search(text)
     if m:                                   # "...ask Claire to..."

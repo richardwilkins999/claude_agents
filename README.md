@@ -52,6 +52,13 @@ text-to-speech → speakers. Fully offline except the LLM calls. Say "Bob …" o
   and it uses it automatically — `voice-bt scan` then `voice-bt <MAC>` pairs,
   sets it default, and restarts the daemon. Or pin a device in `voice.env`
   (`VOICE_MIC` / `VOICE_OUT`; e.g. `plughw:1,0` for the analog mic).
+- STT model choice is **benchmarked, not assumed**: on telephone-quality
+  (Bluetooth HFP/CVSD) audio, `medium.en` scored *worse* than `small.en` and was
+  3x slower (4.7s vs 1.6s per utterance), so `small.en` is the default;
+  `medium.en` is installed and one env var away (`VOICE_WHISPER=medium.en`).
+  The residual errors are wake-word confusions ("Claire," heard as "There,"),
+  which the fuzzy matcher handles: weak variants are honoured only in the
+  leading position followed by a comma, so mid-sentence "there" never routes.
 - STT is **faster-whisper** (`small.en`), far more accurate than the small Vosk
   model it replaced (Vosk heard "Claire" as "clear", breaking routing); Vosk
   remains as a fallback via `VOICE_STT=vosk`.
