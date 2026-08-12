@@ -35,7 +35,6 @@ EMOJI = {
     "media-librarian": "\U0001F39E️",
     "trading-researcher": "\U0001F4C8",
     "trading-executor": "\U0001F4B9",
-    "resume-writer": "\U0001F4C4",
     "portfolio-tracker": "\U0001F4D2",
     "fundamental-analyst": "\U0001F4CA",
     "technical-analyst": "\U0001F4C9",
@@ -52,7 +51,6 @@ ALLOWED_TOOLS = {
     "trading-researcher": "Task,Agent,Bash,Read,Write,Glob,Grep,WebSearch,WebFetch",
     "trading-executor": ("Task,Agent,Bash,Read,Write,Glob,Grep,WebFetch,"
                          "mcp__alpaca,mcp__saxo,mcp__moomoo"),
-    "resume-writer": "Task,Agent,Bash,Read,Write,Glob,Grep",
     "portfolio-tracker": ("Task,Agent,Bash,Read,Write,Glob,Grep,"
                           "mcp__alpaca,mcp__saxo,mcp__moomoo"),
     # Pipeline analysts + debate — need web/bash to fetch data and Write to
@@ -82,10 +80,6 @@ DATA_SOURCES = {
     ],
     "trading-executor": [
         ("Trade log", HOME / "Documents/trading/trade-log.md", "file"),
-    ],
-    "resume-writer": [
-        ("Company template", HOME / "Documents/resume", "dir"),
-        ("Generated resumes", HOME / "Documents/resume/output", "dir"),
     ],
     "portfolio-tracker": [
         ("Ledger", HOME / "Documents/trading/portfolio/ledger.json", "file"),
@@ -129,7 +123,7 @@ def broadcast(event):
 
 
 # Agents hidden from the dashboard (files kept; Jarvis can still use them)
-HIDDEN_AGENTS = {"job-hunter", "resume-writer"}
+HIDDEN_AGENTS = {"job-hunter"}
 
 
 def parse_agents():

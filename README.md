@@ -10,11 +10,10 @@ Richard's explicit approval.
 - `agents/` — Claude Code subagent definitions (install to `~/.claude/agents/`).
   Trading desk: trading-researcher (screener), fundamental/technical/news
   analysts, bull/bear researchers (debate), trading-executor (paper venues),
-  portfolio-tracker (book of record). Plus job-hunter, media-librarian,
-  resume-writer.
+  portfolio-tracker (book of record). Plus job-hunter, media-librarian.
 - `agent-dashboard/` — install to `~/agent-dashboard/`:
-  - `jarvis.py` — orchestrator/arbitrator; persistent Claude Agent SDK session
-    on http://127.0.0.1:7788 (chat UI, CLI, Telegram share one conversation).
+  - `claire.py` — trading-desk orchestrator/arbitrator; persistent Claude
+    Agent SDK session on http://127.0.0.1:7788.
   - `server.py` — dashboards + APIs on http://127.0.0.1:7787: Mission Control
     (`/`), Agent Control (`/control`), World Markets (`/markets`), Trading Desk
     (`/trading`), Portfolio (`/portfolio`), per-agent drill-down (`/agent/<name>`).
@@ -24,6 +23,9 @@ Richard's explicit approval.
 - `mcp/saxo_mcp.py` — custom Saxo OpenAPI MCP server (SIM/paper only). Alpaca
   and moomoo MCP servers are installed from PyPI into `~/claude-sdk/.venv`.
 - `systemd/` — user services + timers (install to `~/.config/systemd/user/`).
+
+Bob (the personal master assistant), its Telegram bridge, and the local voice
+daemon have moved to their own repo: [`bob`](https://github.com/richardwilkins999/bob).
 
 ## Not committed (see .gitignore)
 Real credentials (`brokers.env`, `alpaca.env`, `telegram.env`), personal data

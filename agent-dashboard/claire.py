@@ -3,9 +3,9 @@
 
 Runs one persistent Claude Agent SDK session that plans tasks, delegates to
 the custom agents in ~/.claude/agents (job-hunter, media-librarian,
-trading-researcher, trading-executor, resume-writer) via the Task tool, and
-reports back. Exposed on http://127.0.0.1:7788 so the `jarvis` CLI and the
-Telegram bot share one conversation.
+trading-researcher, trading-executor) via the Task tool, and reports back.
+Exposed on http://127.0.0.1:7788 so the `jarvis` CLI and the Telegram bot
+share one conversation.
 
 API:
   POST /ask   {"text": ...}  -> streams NDJSON lines:
@@ -51,8 +51,6 @@ Task tool:
   only search and shortlist; applying needs an interactive Chrome session.
 - media-librarian: organizes ~/Music and ~/Pictures. Never deletes; moves
   questionable files to ~/Media-Quarantine.
-- resume-writer: tailors resumes from the company template in
-  ~/Documents/resume/.
 
 Trading desk (you are its portfolio manager and arbitrator):
 - trading-researcher: screens the market, shortlists candidates. Quick looks

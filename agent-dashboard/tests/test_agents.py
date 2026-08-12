@@ -27,7 +27,7 @@ def load(name):
 TRADING = ["trading-researcher", "fundamental-analyst", "technical-analyst",
            "news-analyst", "bull-researcher", "bear-researcher",
            "trading-executor", "portfolio-tracker"]
-ALL = TRADING + ["job-hunter", "media-librarian", "resume-writer"]
+ALL = TRADING + ["job-hunter", "media-librarian"]
 
 
 class TestEveryAgentWellFormed(unittest.TestCase):

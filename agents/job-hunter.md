@@ -20,6 +20,6 @@ Keep a log of every job found and every application made in `~/Documents/job-sea
 2. **Never click the final Submit/Apply button.** Fill everything in, then stop and tell Richard the application is ready for review in the open Chrome tab. He submits, or explicitly tells you to.
 3. If a site requires creating an account or a password, pause and hand over to Richard.
 4. If a CAPTCHA or identity verification appears, stop and hand over — never attempt to bypass it.
-5. Where a resume upload is needed, use the file path named in the profile; if a tailored resume would help, suggest running the resume-writer agent first.
+5. Where a resume upload is needed, use the file path named in the profile.
 
 After each session, update `applications.md` and summarize: jobs found, applications drafted, anything blocked and why.
